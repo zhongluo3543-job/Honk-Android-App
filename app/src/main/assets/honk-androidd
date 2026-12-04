@@ -20,6 +20,17 @@ case "$1" in
     [ -x "$BIN" ] || { echo "missing executable: $BIN"; exit 1; }
     [ -f "$CFG" ] || { echo "missing config: $CFG"; exit 1; }
     if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then echo "already running"; exit 0; fi
+
+    # Honk's real datapath instance lock is hard-coded to /run/honk-core.lock.
+    # Android does not guarantee that /run exists, and it is recreated on boot.
+    # Create the directory and an empty lock file without truncating/replacing
+    # an existing lock (never remove an active instance lock).
+    mkdir -p /run || { echo "cannot create /run"; exit 1; }
+    if [ ! -e /run/honk-core.lock ]; then
+      touch /run/honk-core.lock || { echo "cannot create /run/honk-core.lock"; exit 1; }
+      chmod 0600 /run/honk-core.lock 2>/dev/null || true
+    fi
+
     nohup "$BIN" --config "$CFG" >>"$LOG" 2>&1 &
     echo $! > "$PID"
     sleep 1
