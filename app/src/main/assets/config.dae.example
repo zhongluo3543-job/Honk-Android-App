@@ -1,0 +1,3 @@
+# Placeholder only. This is not a runnable proxy configuration.
+# Copy a valid upstream Honk DAE config to /data/adb/honk-android-app/config.dae.
+# Documentation: https://github.com/daeuniverse/honk
