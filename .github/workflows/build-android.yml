@@ -44,7 +44,7 @@ jobs:
         working-directory: upstream
         shell: bash
         run: |
-          echo "ebpf=$(awk -F '"' '/^channel[[:space:]]*=/ {print $2; exit}' crates/honk-ebpf/rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+          echo "ebpf=$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' crates/honk-ebpf/rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust nightly
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
@@ -82,8 +82,8 @@ jobs:
           cargo build --release -Zbuild-std=core --target bpfel-unknown-none
           ebpf=target/bpfel-unknown-none/release/honk-ebpf
           test -s "$ebpf"
-          readelf -S "$ebpf" | grep -Fq '.BTF''
-          channel="$(awk -F '"' '/^channel[[:space:]]*=/ {print $2; exit}' rust-toolchain.toml)"
+          readelf -S "$ebpf" | grep -Fq '.BTF'
+          channel="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml)"
           printf '%s' "$channel" > "${ebpf}.toolchain"
 
       - name: Upload verified eBPF object
@@ -137,9 +137,9 @@ jobs:
         run: |
           set -euo pipefail
           ebpf=crates/honk-ebpf/target/bpfel-unknown-none/release/honk-ebpf
-          expected="$(awk -F '"' '/^channel[[:space:]]*=/ {print $2; exit}' crates/honk-ebpf/rust-toolchain.toml)"
+          expected="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' crates/honk-ebpf/rust-toolchain.toml)"
           test -s "$ebpf"
-          readelf -S "$ebpf" | grep -Fq '.BTF''
+          readelf -S "$ebpf" | grep -Fq '.BTF'
           cmp -s "${ebpf}.toolchain" <(printf '%s' "$expected")
           # Downloaded artifacts have old timestamps; refresh both to satisfy
           # upstream build.rs freshness checks and prevent a host-side rebuild.
