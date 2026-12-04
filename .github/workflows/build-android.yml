@@ -82,7 +82,7 @@ jobs:
           cargo build --release -Zbuild-std=core --target bpfel-unknown-none
           ebpf=target/bpfel-unknown-none/release/honk-ebpf
           test -s "$ebpf"
-          readelf -S "$ebpf" | grep -q '\\.BTF'
+          readelf -S "$ebpf" | grep -Fq '.BTF''
           channel="$(awk -F '"' '/^channel[[:space:]]*=/ {print $2; exit}' rust-toolchain.toml)"
           printf '%s' "$channel" > "${ebpf}.toolchain"
 
@@ -139,7 +139,7 @@ jobs:
           ebpf=crates/honk-ebpf/target/bpfel-unknown-none/release/honk-ebpf
           expected="$(awk -F '"' '/^channel[[:space:]]*=/ {print $2; exit}' crates/honk-ebpf/rust-toolchain.toml)"
           test -s "$ebpf"
-          readelf -S "$ebpf" | grep -q '\\.BTF'
+          readelf -S "$ebpf" | grep -Fq '.BTF''
           cmp -s "${ebpf}.toolchain" <(printf '%s' "$expected")
           # Downloaded artifacts have old timestamps; refresh both to satisfy
           # upstream build.rs freshness checks and prevent a host-side rebuild.
