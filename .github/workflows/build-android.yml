@@ -176,11 +176,39 @@ jobs:
           ! readelf -l "$CORE" | grep -q INTERP
           ! readelf -d "$CORE" 2>/dev/null | grep -q NEEDED
 
+      - name: Upload ARM64 Honk core
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: honk-core-arm64
+          path: |
+            upstream/target/aarch64-unknown-linux-musl/release/honk-core
+            build-provenance.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  package-android:
+    needs: [build]
+    # AGP's bundled AAPT2 Linux executable is x86_64; package on x86_64.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Download ARM64 Honk core
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: honk-core-arm64
+          path: dist/core
+
       - name: Bundle core into app assets
         run: |
+          set -euo pipefail
+          test -s dist/core/honk-core
           mkdir -p app/src/main/assets
-          cp upstream/target/aarch64-unknown-linux-musl/release/honk-core app/src/main/assets/honk-core
+          cp dist/core/honk-core app/src/main/assets/honk-core
           chmod 0644 app/src/main/assets/honk-core
+          cp dist/core/build-provenance.txt build-provenance.txt
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -191,8 +219,6 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          # The legacy "tools" package was removed from Google's repository.
-          # Override the action's obsolete default package list.
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - uses: gradle/actions/setup-gradle@v5
@@ -201,6 +227,7 @@ jobs:
 
       - name: Build Android APK
         run: |
+          set -euo pipefail
           gradle --no-daemon assembleDebug
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/Honk-Android-App-debug.apk
@@ -209,8 +236,9 @@ jobs:
       - name: Package standalone root payload
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist/root-payload/bin dist/root-payload/config
-          cp upstream/target/aarch64-unknown-linux-musl/release/honk-core dist/root-payload/bin/
+          cp dist/core/honk-core dist/root-payload/bin/
           cp app/src/main/assets/honk-androidd dist/root-payload/bin/
           cp config/config.dae.example dist/root-payload/config/
           cp build-provenance.txt dist/root-payload/
