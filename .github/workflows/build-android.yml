@@ -160,7 +160,11 @@ jobs:
         run: |
           set -euo pipefail
           unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
-          just build-musl-native
+          # The verified eBPF object was built in the x86_64 job and
+          # downloaded above. Do not invoke just build-musl-native here:
+          # that recipe has a build-ebpf prerequisite and would rebuild it
+          # on this ARM runner (including reinstalling the nightly toolchain).
+          ci/build-musl.sh honk-core --no-default-features --features "ebpf,native-api,rprx,jemalloc"
 
       - name: Verify core artifact
         shell: bash
