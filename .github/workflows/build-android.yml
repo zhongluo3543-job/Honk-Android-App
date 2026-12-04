@@ -63,7 +63,7 @@ jobs:
         working-directory: upstream
         run: |
           set -euo pipefail
-          EBPF_TOOLCHAIN="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\\)".*/\1/p' crates/honk-ebpf/rust-toolchain.toml)"
+          EBPF_TOOLCHAIN="$(awk -F '"' '/^channel[[:space:]]*=/ {print $2; exit}' crates/honk-ebpf/rust-toolchain.toml)"
           test -n "$EBPF_TOOLCHAIN"
           rustup toolchain install "$EBPF_TOOLCHAIN" --component rust-src --component llvm-tools --profile minimal
           # bpfel-unknown-none is built from rust-src by upstream's -Zbuild-std=core recipe.
