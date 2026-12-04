@@ -26,8 +26,9 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # Native ARM64 runner is required by upstream's Alpine musl builder.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
     steps:
       - name: Checkout app
         uses: actions/checkout@v4
@@ -41,36 +42,21 @@ jobs:
           fetch-depth: 1
 
       - name: Record upstream provenance
-        id: upstream
         shell: bash
         run: |
           SHA="$(git -C upstream rev-parse HEAD)"
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           {
             echo "Honk upstream: https://github.com/daeuniverse/honk"
             echo "Requested ref: ${{ inputs.honk_ref || 'main' }}"
             echo "Resolved commit: $SHA"
-            echo "Build target: aarch64-linux-android"
+            echo "Build target: aarch64-unknown-linux-musl (static)"
             echo "Source patches: none"
           } | tee build-provenance.txt
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK and NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK
-        run: sdkmanager "ndk;27.2.12479018"
-
       - name: Set up Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.100.0'
-          targets: aarch64-linux-android
 
       - name: Install pinned eBPF toolchain
         shell: bash
@@ -78,31 +64,38 @@ jobs:
           rustup toolchain install nightly-2026-10-20 --component rust-src --profile minimal
           rustup target add bpfel-unknown-none --toolchain nightly-2026-10-20
           cargo install bpf-linker --locked
+          cargo install just --locked
 
-      - name: Build official Honk core for Android ARM64
+      - name: Build official Honk core and eBPF for ARM64 musl
         working-directory: upstream
         env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
-          ANDROID_NDK_ROOT: ${{ env.ANDROID_NDK_HOME }}
-          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang
-          CC_aarch64_linux_android: /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang
-          AR_aarch64_linux_android: /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
-        run: |
-          cargo build --release --target aarch64-linux-android -p honk-core --no-default-features --features ebpf,native-api,rprx
+          CARGO_BUILD_JOBS: 2
+        run: just build-musl-native
 
       - name: Verify core artifact
         shell: bash
         run: |
-          CORE="upstream/target/aarch64-linux-android/release/honk-core"
+          CORE="upstream/target/aarch64-unknown-linux-musl/release/honk-core"
           test -s "$CORE"
           file "$CORE"
-          llvm-readelf -h "$CORE" | grep -E 'Class:|Machine:'
+          readelf -h "$CORE" | grep -E 'Class:|Machine:'
+          ! readelf -l "$CORE" | grep -q INTERP
+          ! readelf -d "$CORE" 2>/dev/null | grep -q NEEDED
 
       - name: Bundle core into app assets
         run: |
           mkdir -p app/src/main/assets
-          cp upstream/target/aarch64-linux-android/release/honk-core app/src/main/assets/honk-core
+          cp upstream/target/aarch64-unknown-linux-musl/release/honk-core app/src/main/assets/honk-core
           chmod 0644 app/src/main/assets/honk-core
+
+      - name: Set up Java and Gradle
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
 
       - name: Build Android APK
         run: |
@@ -115,7 +108,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist/root-payload/bin dist/root-payload/config
-          cp upstream/target/aarch64-linux-android/release/honk-core dist/root-payload/bin/
+          cp upstream/target/aarch64-unknown-linux-musl/release/honk-core dist/root-payload/bin/
           cp app/src/main/assets/honk-androidd dist/root-payload/bin/
           cp config/config.dae.example dist/root-payload/config/
           cp build-provenance.txt dist/root-payload/
