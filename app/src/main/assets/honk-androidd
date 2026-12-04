@@ -1,47 +1,65 @@
 #!/system/bin/sh
-# Minimal root-side process manager. No packet hooks are installed in this milestone.
-BASE=/data/adb/honk-android-app
-BIN=$BASE/bin/honk-core
-CFG=$BASE/config.dae
-PID=$BASE/run/honk-core.pid
-LOG=$BASE/log/honk-core.log
+# Root-side process controller. Persistent files remain in the app-private filesDir.
+ACTION="$1"
+BASE="$2"
+[ -n "$BASE" ] || { echo "missing app-private base directory"; exit 2; }
+BIN="$BASE/bin/honk-core"
+CFG="$BASE/config/config.dae"
+PID="$BASE/run/honk-core.pid"
+LOG="$BASE/log/honk-core.log"
+
 mkdir -p "$BASE/run" "$BASE/log" "$BASE/config"
-case "$1" in
+
+case "$ACTION" in
   status)
     if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then
       echo "running pid=$(cat "$PID")"
     else
-      echo stopped
+      echo "stopped"
     fi
     echo "core=$BIN"
     echo "config=$CFG"
+    echo "log=$LOG"
     ;;
   start)
     [ -x "$BIN" ] || { echo "missing executable: $BIN"; exit 1; }
     [ -f "$CFG" ] || { echo "missing config: $CFG"; exit 1; }
-    if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then echo "already running"; exit 0; fi
+    if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then
+      echo "already running pid=$(cat "$PID")"
+      exit 0
+    fi
 
-    # Honk's real datapath instance lock is hard-coded to /run/honk-core.lock.
-    # Android does not guarantee that /run exists, and it is recreated on boot.
-    # Create the directory and an empty lock file without truncating/replacing
-    # an existing lock (never remove an active instance lock).
+    # Honk currently uses this fixed runtime lock path. It is transient system
+    # runtime state, not an installed module or persistent app payload.
     mkdir -p /run || { echo "cannot create /run"; exit 1; }
     if [ ! -e /run/honk-core.lock ]; then
       touch /run/honk-core.lock || { echo "cannot create /run/honk-core.lock"; exit 1; }
       chmod 0600 /run/honk-core.lock 2>/dev/null || true
     fi
 
-    nohup "$BIN" --config "$CFG" >>"$LOG" 2>&1 &
+    nohup "$BIN" --config "$CFG" >>"$LOG" 2>&1 </dev/null &
     echo $! > "$PID"
     sleep 1
-    kill -0 "$(cat "$PID")" 2>/dev/null || { echo "core exited; inspect $LOG"; rm -f "$PID"; exit 1; }
+    kill -0 "$(cat "$PID")" 2>/dev/null || {
+      echo "core exited; inspect $LOG"
+      rm -f "$PID"
+      exit 1
+    }
     echo "started pid=$(cat "$PID")"
     ;;
   stop)
-    if [ -f "$PID" ]; then p="$(cat "$PID")"; kill "$p" 2>/dev/null || true; rm -f "$PID"; fi
+    if [ -f "$PID" ]; then
+      p="$(cat "$PID")"
+      kill "$p" 2>/dev/null || true
+      rm -f "$PID"
+    fi
     echo "stop requested"
     ;;
-  logs) tail -n 100 "$LOG" 2>/dev/null ;;
-  interfaces) ip -o link show 2>/dev/null | grep -E 'rmnet|wlan|ccmni|usb' || true ;;
-  *) echo "usage: honk-androidd {status|start|stop|logs|interfaces}"; exit 2 ;;
+  logs)
+    tail -n 200 "$LOG" 2>/dev/null || true
+    ;;
+  *)
+    echo "usage: honk-androidd {start|stop|status|logs} APP_PRIVATE_BASE"
+    exit 2
+    ;;
 esac
