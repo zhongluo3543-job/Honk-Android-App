@@ -1,0 +1,36 @@
+#!/system/bin/sh
+# Minimal root-side process manager. No packet hooks are installed in this milestone.
+BASE=/data/adb/honk-android-app
+BIN=$BASE/bin/honk-core
+CFG=$BASE/config.dae
+PID=$BASE/run/honk-core.pid
+LOG=$BASE/log/honk-core.log
+mkdir -p "$BASE/run" "$BASE/log" "$BASE/config"
+case "$1" in
+  status)
+    if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then
+      echo "running pid=$(cat "$PID")"
+    else
+      echo stopped
+    fi
+    echo "core=$BIN"
+    echo "config=$CFG"
+    ;;
+  start)
+    [ -x "$BIN" ] || { echo "missing executable: $BIN"; exit 1; }
+    [ -f "$CFG" ] || { echo "missing config: $CFG"; exit 1; }
+    if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then echo "already running"; exit 0; fi
+    nohup "$BIN" --config "$CFG" >>"$LOG" 2>&1 &
+    echo $! > "$PID"
+    sleep 1
+    kill -0 "$(cat "$PID")" 2>/dev/null || { echo "core exited; inspect $LOG"; rm -f "$PID"; exit 1; }
+    echo "started pid=$(cat "$PID")"
+    ;;
+  stop)
+    if [ -f "$PID" ]; then p="$(cat "$PID")"; kill "$p" 2>/dev/null || true; rm -f "$PID"; fi
+    echo "stop requested"
+    ;;
+  logs) tail -n 100 "$LOG" 2>/dev/null ;;
+  interfaces) ip -o link show 2>/dev/null | grep -E 'rmnet|wlan|ccmni|usb' || true ;;
+  *) echo "usage: honk-androidd {status|start|stop|logs|interfaces}"; exit 2 ;;
+esac
