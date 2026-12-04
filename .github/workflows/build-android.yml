@@ -250,4 +250,4 @@ jobs:
             dist/Honk-Android-App-debug.apk
             dist/build-provenance.txt
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
