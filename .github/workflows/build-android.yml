@@ -1,0 +1,134 @@
+name: Build Android
+on:
+  workflow_dispatch:
+    inputs:
+      honk_ref:
+        description: Official daeuniverse/honk ref (branch, tag, or commit)
+        required: true
+        default: main
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-android.yml'
+      - 'app/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'config/**'
+      - 'README.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@v4
+
+      - name: Checkout official Honk source
+        uses: actions/checkout@v4
+        with:
+          repository: daeuniverse/honk
+          ref: ${{ inputs.honk_ref || 'main' }}
+          path: upstream
+          fetch-depth: 1
+
+      - name: Record upstream provenance
+        id: upstream
+        shell: bash
+        run: |
+          SHA="$(git -C upstream rev-parse HEAD)"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "Honk upstream: https://github.com/daeuniverse/honk"
+            echo "Requested ref: ${{ inputs.honk_ref || 'main' }}"
+            echo "Resolved commit: $SHA"
+            echo "Build target: aarch64-linux-android"
+            echo "Source patches: none"
+          } | tee build-provenance.txt
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.0'
+          targets: aarch64-linux-android
+
+      - name: Install pinned eBPF toolchain
+        shell: bash
+        run: |
+          rustup toolchain install nightly-2026-10-20 --component rust-src --profile minimal
+          rustup target add bpfel-unknown-none --toolchain nightly-2026-10-20
+          cargo install bpf-linker --locked
+
+      - name: Build official Honk core for Android ARM64
+        working-directory: upstream
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
+          ANDROID_NDK_ROOT: ${{ env.ANDROID_NDK_HOME }}
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang
+          CC_aarch64_linux_android: /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang
+          AR_aarch64_linux_android: /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
+        run: |
+          cargo build --release --target aarch64-linux-android -p honk-core --no-default-features --features ebpf,native-api,rprx
+
+      - name: Verify core artifact
+        shell: bash
+        run: |
+          CORE="upstream/target/aarch64-linux-android/release/honk-core"
+          test -s "$CORE"
+          file "$CORE"
+          llvm-readelf -h "$CORE" | grep -E 'Class:|Machine:'
+
+      - name: Bundle core into app assets
+        run: |
+          mkdir -p app/src/main/assets
+          cp upstream/target/aarch64-linux-android/release/honk-core app/src/main/assets/honk-core
+          chmod 0644 app/src/main/assets/honk-core
+
+      - name: Build Android APK
+        run: |
+          gradle --no-daemon assembleDebug
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Honk-Android-App-debug.apk
+          cp build-provenance.txt dist/
+
+      - name: Package standalone root payload
+        shell: bash
+        run: |
+          mkdir -p dist/root-payload/bin dist/root-payload/config
+          cp upstream/target/aarch64-linux-android/release/honk-core dist/root-payload/bin/
+          cp app/src/main/assets/honk-androidd dist/root-payload/bin/
+          cp config/config.dae.example dist/root-payload/config/
+          cp build-provenance.txt dist/root-payload/
+          chmod 0755 dist/root-payload/bin/honk-androidd
+          (cd dist && zip -qr Honk-Android-App-root-payload.zip root-payload)
+
+      - name: Upload build outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: honk-android-app-arm64
+          path: |
+            dist/Honk-Android-App-debug.apk
+            dist/Honk-Android-App-root-payload.zip
+            dist/build-provenance.txt
+          if-no-files-found: error
+          retention-days: 14
