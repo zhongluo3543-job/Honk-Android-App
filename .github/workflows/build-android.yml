@@ -58,19 +58,28 @@ jobs:
         with:
           toolchain: '1.100.0'
 
-      - name: Install pinned eBPF toolchain
+      - name: Install upstream-pinned eBPF toolchain
         shell: bash
+        working-directory: upstream
         run: |
-          rustup toolchain install nightly-2026-10-20 --component rust-src --profile minimal
-          rustup target add bpfel-unknown-none --toolchain nightly-2026-10-20
-          cargo install bpf-linker --locked
+          set -euo pipefail
+          EBPF_TOOLCHAIN="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\\([^"]*\\)".*/\\1/p' crates/honk-ebpf/rust-toolchain.toml)"
+          test -n "$EBPF_TOOLCHAIN"
+          rustup toolchain install "$EBPF_TOOLCHAIN" --component rust-src --component llvm-tools --profile minimal
+          # bpfel-unknown-none is built from rust-src by upstream's -Zbuild-std=core recipe.
+          # It is not distributed as a rustup prebuilt target component.
+          source .github/ci/pins.env
+          cargo install bpf-linker --version "$BPF_LINKER_VERSION" --locked
           cargo install just --locked
 
       - name: Build official Honk core and eBPF for ARM64 musl
         working-directory: upstream
         env:
           CARGO_BUILD_JOBS: 2
-        run: just build-musl-native
+        run: |
+          set -euo pipefail
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          just build-musl-native
 
       - name: Verify core artifact
         shell: bash
