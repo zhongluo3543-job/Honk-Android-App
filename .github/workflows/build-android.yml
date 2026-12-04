@@ -76,10 +76,9 @@ jobs:
         working-directory: upstream/crates/honk-ebpf
         env:
           CARGO_BUILD_JOBS: 2
-          RUSTFLAGS: ''
-          CARGO_ENCODED_RUSTFLAGS: ''
         run: |
           set -euo pipefail
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
           cargo build --release -Zbuild-std=core --target bpfel-unknown-none
           ebpf=target/bpfel-unknown-none/release/honk-ebpf
           test -s "$ebpf"
