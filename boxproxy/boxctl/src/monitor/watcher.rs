@@ -47,6 +47,9 @@ pub(super) fn monitor_worker(config: &Config, runner: &Runner) -> Result<()> {
 
 fn run_schedule_supervisor(config: Config, runner: Runner, stop: Arc<AtomicBool>) {
     let mut last_schedule_minute = None;
+    let mut last_keyguard_state = None;
+    let mut next_keyguard_poll = Instant::now();
+
     while !stop.load(Ordering::Acquire) {
         if crate::service_control::is_enabled(&config) {
             if let Some((minute, event)) =
@@ -63,8 +66,98 @@ fn run_schedule_supervisor(config: Config, runner: Runner, stop: Arc<AtomicBool>
                     }
                 }
             }
+
+            if Instant::now() >= next_keyguard_poll {
+                next_keyguard_poll = Instant::now() + Duration::from_secs(3);
+                if crate::service_control::keyguard_events_enabled(&config) {
+                    if let Some(locked) = detect_keyguard_locked(&runner) {
+                        if last_keyguard_state.is_some_and(|previous| previous != locked) {
+                            let event = if locked {
+                                crate::service_control::ServiceControlEvent::DeviceLocked
+                            } else {
+                                crate::service_control::ServiceControlEvent::DeviceUnlocked
+                            };
+                            if let Err(err) =
+                                crate::service_control::dispatch_event(&config, &runner, event)
+                            {
+                                logger::warn_key(
+                                    &config,
+                                    LogKey::NetworkRecalcFailed,
+                                    &[arg("error", err)],
+                                );
+                            }
+                        }
+                        last_keyguard_state = Some(locked);
+                    }
+                } else {
+                    last_keyguard_state = None;
+                }
+            }
+        } else {
+            last_keyguard_state = None;
         }
         thread::sleep(Duration::from_secs(1));
+    }
+}
+
+fn detect_keyguard_locked(runner: &Runner) -> Option<bool> {
+    let output = runner
+        .run("/system/bin/dumpsys", &["window", "policy"])
+        .ok()
+        .filter(|result| result.ok)
+        .and_then(|result| parse_keyguard_state(&result.stdout));
+    output.or_else(|| {
+        runner
+            .run("/system/bin/dumpsys", &["trust"])
+            .ok()
+            .filter(|result| result.ok)
+            .and_then(|result| parse_keyguard_state(&result.stdout))
+    })
+}
+
+fn parse_keyguard_state(output: &str) -> Option<bool> {
+    for marker in ["mShowingLockscreen=", "mKeyguardShowing=", "mDeviceLocked="] {
+        if let Some(value) = output.split_once(marker).map(|(_, value)| value.trim_start()) {
+            if value.starts_with("true") {
+                return Some(true);
+            }
+            if value.starts_with("false") {
+                return Some(false);
+            }
+        }
+    }
+    for marker in ["Device locked:", "deviceLocked="] {
+        if let Some(value) = output.split_once(marker).map(|(_, value)| value.trim_start()) {
+            if value.starts_with("true") {
+                return Some(true);
+            }
+            if value.starts_with("false") {
+                return Some(false);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod keyguard_state_tests {
+    use super::parse_keyguard_state;
+
+    #[test]
+    fn parses_window_manager_keyguard_state() {
+        assert_eq!(parse_keyguard_state("mShowingLockscreen=true"), Some(true));
+        assert_eq!(parse_keyguard_state("mKeyguardShowing=false"), Some(false));
+    }
+
+    #[test]
+    fn parses_trust_service_device_lock_state() {
+        assert_eq!(parse_keyguard_state("Device locked: true"), Some(true));
+        assert_eq!(parse_keyguard_state("deviceLocked=false"), Some(false));
+    }
+
+    #[test]
+    fn ignores_unknown_keyguard_output() {
+        assert_eq!(parse_keyguard_state("nothing useful here"), None);
     }
 }
 
