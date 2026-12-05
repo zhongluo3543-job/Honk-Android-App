@@ -76,6 +76,9 @@ pub fn run_args(args: Vec<String>) -> Result<()> {
             let settings = serde_json::from_slice::<service_control::ServiceControlSettings>(&bytes)
                 .map_err(|err| format!("parse Service Control settings {} failed: {err}", path.display()))?;
             service_control::save_settings(&cfg, &settings)?;
+            // Reconcile the current Wi-Fi state against the newly saved policy,
+            // even when the connection itself did not change.
+            let _ = std::fs::remove_file(cfg.paths.state.join("last_wifi_state"));
             // Start/stop the independent supervisor according to the newly
             // persisted policy; it is intentionally not tied to core state.
             monitor::run(&cfg, &runner)
