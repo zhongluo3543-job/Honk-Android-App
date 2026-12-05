@@ -94,11 +94,92 @@ pub fn save_settings(
     let path: PathBuf = config.paths.state.join(SETTINGS_FILE);
     fs::create_dir_all(&config.paths.state)
         .map_err(|err| format!("create Service Control state directory failed: {err}"))?;
+    validate_settings(settings)?;
     let normalized = settings.clone().normalized();
     let bytes = serde_json::to_vec_pretty(&normalized)
         .map_err(|err| format!("encode Service Control settings failed: {err}"))?;
     crate::atomic_file::write_atomic(&path, &bytes, None)
         .map_err(|err| format!("save Service Control settings {} failed: {err}", path.display()))
+}
+
+/// Match AsteriskBOX's save-time validation: a disabled master switch
+/// permits an incomplete draft, while enabled sections must be internally valid.
+pub fn validate_settings(settings: &ServiceControlSettings) -> crate::Result<()> {
+    if !settings.enabled {
+        return Ok(());
+    }
+    if settings.schedule.enabled {
+        validate_cron(&settings.schedule.start_cron)
+            .map_err(|reason| format!("invalid schedule start expression: {reason}"))?;
+        validate_cron(&settings.schedule.stop_cron)
+            .map_err(|reason| format!("invalid schedule stop expression: {reason}"))?;
+    }
+    if !settings.wifi.enabled {
+        return Ok(());
+    }
+    for (name, rule) in [
+        ("connectStart", &settings.wifi.connect_start),
+        ("connectStop", &settings.wifi.connect_stop),
+        ("disconnectStart", &settings.wifi.disconnect_start),
+        ("disconnectStop", &settings.wifi.disconnect_stop),
+    ] {
+        if !rule.enabled {
+            continue;
+        }
+        if rule.ssids.len() > MAX_MATCH_ENTRIES || rule.bssids.len() > MAX_MATCH_ENTRIES {
+            return Err(format!("{name} exceeds the {MAX_MATCH_ENTRIES}-entry limit"));
+        }
+        if rule.ssids.iter().any(|ssid| ssid.is_empty() || ssid.len() > 32) {
+            return Err(format!("{name} contains an SSID outside the 1..=32 byte limit"));
+        }
+        if rule.bssids.iter().any(|bssid| normalize_bssid(bssid).is_none()) {
+            return Err(format!("{name} contains an invalid BSSID"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_cron(value: &str) -> std::result::Result<(), &'static str> {
+    let fields: Vec<&str> = value.split_whitespace().collect();
+    if fields.len() != 5 {
+        return Err("expected five cron fields");
+    }
+    let ranges = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)];
+    for (field, (minimum, maximum)) in fields.iter().zip(ranges) {
+        if field.is_empty() {
+            return Err("empty cron field");
+        }
+        for term in field.split(',') {
+            if term.is_empty() {
+                return Err("empty cron list item");
+            }
+            let mut step_parts = term.split('/');
+            let base = step_parts.next().unwrap_or_default();
+            let step = step_parts.next();
+            if step_parts.next().is_some() || base.is_empty() {
+                return Err("invalid step syntax");
+            }
+            if let Some(step) = step {
+                if step.parse::<u32>().ok().filter(|value| *value > 0).is_none() {
+                    return Err("step must be a positive integer");
+                }
+            }
+            if base == "*" {
+                continue;
+            }
+            let mut bounds = base.split('-');
+            let start = bounds.next().unwrap_or_default().parse::<i32>().ok();
+            let end = bounds.next().map(|value| value.parse::<i32>().ok()).unwrap_or(start);
+            if bounds.next().is_some() || start.is_none() || end.is_none() {
+                return Err("invalid range syntax");
+            }
+            let (start, end) = (start.unwrap(), end.unwrap());
+            if start < minimum || start > maximum || end < minimum || end > maximum || start > end {
+                return Err("cron value is out of range");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Evaluate one Android-originated event and reconcile the real Honk/BoxProxy
@@ -270,6 +351,29 @@ mod tests {
         let normalized = settings.normalized();
         assert!(normalized.wifi.connect_start.enabled);
         assert!(!normalized.wifi.connect_stop.enabled);
+    }
+
+    #[test]
+    fn cron_validation_accepts_five_numeric_fields() {
+        assert!(validate_cron("*/5 8-18 * * 1-5").is_ok());
+        assert!(validate_cron("0 0 1 1 0").is_ok());
+    }
+
+    #[test]
+    fn cron_validation_rejects_invalid_field_count_and_ranges() {
+        assert!(validate_cron("0 0 * *").is_err());
+        assert!(validate_cron("60 0 * * *").is_err());
+        assert!(validate_cron("*/0 * * * *").is_err());
+    }
+
+    #[test]
+    fn save_validation_checks_enabled_wifi_rules() {
+        let mut settings = ServiceControlSettings::default();
+        settings.enabled = true;
+        settings.wifi.enabled = true;
+        settings.wifi.connect_start.enabled = true;
+        settings.wifi.connect_start.bssids = vec!["not-a-mac".into()];
+        assert!(validate_settings(&settings).is_err());
     }
 
     #[test]
