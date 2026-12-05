@@ -91,15 +91,17 @@ pub fn save_settings(
     config: &crate::config::Config,
     settings: &ServiceControlSettings,
 ) -> crate::Result<()> {
-    let path: PathBuf = config.paths.state.join(SETTINGS_FILE);
-    fs::create_dir_all(&config.paths.state)
-        .map_err(|err| format!("create Service Control state directory failed: {err}"))?;
-    validate_settings(settings)?;
-    let normalized = settings.clone().normalized();
-    let bytes = serde_json::to_vec_pretty(&normalized)
-        .map_err(|err| format!("encode Service Control settings failed: {err}"))?;
-    crate::atomic_file::write_atomic(&path, &bytes, None)
-        .map_err(|err| format!("save Service Control settings {} failed: {err}", path.display()))
+    crate::control::with_operation_lock(config, || {
+        let path: PathBuf = config.paths.state.join(SETTINGS_FILE);
+        fs::create_dir_all(&config.paths.state)
+            .map_err(|err| format!("create Service Control state directory failed: {err}"))?;
+        validate_settings(settings)?;
+        let normalized = settings.clone().normalized();
+        let bytes = serde_json::to_vec_pretty(&normalized)
+            .map_err(|err| format!("encode Service Control settings failed: {err}"))?;
+        crate::atomic_file::write_atomic(&path, &bytes, None)
+            .map_err(|err| format!("save Service Control settings {} failed: {err}", path.display()))
+    })
 }
 
 /// Match AsteriskBOX's save-time validation: a disabled master switch
@@ -189,10 +191,7 @@ pub fn dispatch_event(
     runner: &crate::exec::Runner,
     event: ServiceControlEvent,
 ) -> crate::Result<DesiredServiceState> {
-    let settings = load_settings(config)?;
-    let desired = settings.evaluate(&event);
-    crate::control::apply_service_control_intent(config, runner, desired)?;
-    Ok(desired)
+    crate::control::dispatch_service_control_event(config, runner, event)
 }
 
 /// Report persisted policy and actual core state; the latter is never inferred
