@@ -178,7 +178,7 @@ pub async fn post_service_control_event(
     State(state): State<Arc<BackendState>>,
     Json(request): Json<ServiceControlEventRequest>,
 ) -> (StatusCode, Json<ExecResponse>) {
-    let mut args = match request.event.as_str() {
+    let args = match request.event.as_str() {
         "wifi-connected" => {
             let mut args = String::from("service-control event wifi-connected");
             if let Some(ssid) = request.ssid.as_deref() {
@@ -206,7 +206,6 @@ pub async fn post_service_control_event(
     };
     // Keep the command string owned and quote all externally supplied values.
     let command = service_control_command(&state, &args);
-    args.clear();
     let response = execute_shell(
         &state,
         ExecRequest {
