@@ -206,9 +206,9 @@ pub fn scheduled_event_for_minute(
         .ok()?
         .as_secs();
     let minute_key = epoch / 60;
-    let mut timestamp = epoch as libc::time_t;
+    let timestamp = epoch as libc::time_t;
     let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
-    let local_ptr = unsafe { libc::localtime_r(&mut timestamp, local.as_mut_ptr()) };
+    let local_ptr = unsafe { libc::localtime_r(&timestamp, local.as_mut_ptr()) };
     if local_ptr.is_null() {
         return None;
     }
@@ -245,10 +245,10 @@ fn cron_matches(expression: &str, values: [i32; 5]) -> bool {
     fields.len() == 5
         && fields.iter().enumerate().all(|(index, field)| {
             let value = values[index];
-            cron_field_matches(*field, value, minimums[index], maximums[index])
+            cron_field_matches(field, value, minimums[index], maximums[index])
                 || (index == 4
                     && value == 0
-                    && cron_field_matches(*field, 7, minimums[index], maximums[index]))
+                    && cron_field_matches(field, 7, minimums[index], maximums[index]))
         })
 }
 
