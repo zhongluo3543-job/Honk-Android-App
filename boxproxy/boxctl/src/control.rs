@@ -133,8 +133,10 @@ fn startup_failure_with_rollback(primary: &str, rollback_failures: &[String]) ->
 
 pub fn boot(config: &Config, runner: &Runner) -> Result<()> {
     if crate::service_control::is_enabled(config) {
-        // Restore the independent policy supervisor first. It decides whether
-        // a boot-time trigger should start the core; legacy Network Match no
+        // Force one initial network reconciliation after boot. This ensures
+        // an unchanged Wi-Fi connection is still evaluated after process death.
+        let _ = std::fs::remove_file(config.paths.state.join("last_wifi_state"));
+        // Restore the independent policy supervisor; legacy Network Match no
         // longer owns startup decisions.
         return monitor::run(config, runner);
     }
