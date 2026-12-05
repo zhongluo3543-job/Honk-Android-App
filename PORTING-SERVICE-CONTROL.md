@@ -22,6 +22,34 @@ carried forward.
 - Do not import AsteriskBOX's sing-box/asteriskd runtime. Adapt its
   Service Control model to Wcoom's boxctl + official honk-core.
 
+## Implemented in the current branch
+
+- Persisted Service Control settings under `run/state/service_control.json`
+  with atomic writes and save-time validation.
+- The existing BoxProxy monitor worker now acts as the independent supervisor:
+  it stays alive while Service Control is enabled even when honk-core is stopped.
+- Wi-Fi observations are translated into Service Control events. The legacy
+  Network Match start/stop policy has been removed from the monitor path.
+- Schedule start/stop expressions are evaluated against local time by the
+  supervisor, with one dispatch per matching minute and stop precedence if
+  both expressions match simultaneously.
+- Android screen-off and user-present broadcasts are bridged through the
+  injected frontend SDK to `boxctl service-control event device-locked` and
+  `device-unlocked`.
+- Service Control event evaluation and settings writes share the same
+  lifecycle operation lock; the core's actual process state is checked before
+  start/stop operations.
+
+## Remaining integration work
+
+- The screen-state bridge is dynamically registered while the BoxProxy app
+  process is alive; a root-side fallback is still needed for keyguard events
+  when Android has killed the app process.
+- Doona UI still needs native settings controls and state reconciliation.
+- The current branch still needs a full ARM64 APK build and root-device
+  verification. The build requires the matching original BoxProxy Honk v274
+  base APK; a patched APK must not be used as the base.
+
 ## Porting constraints
 AsteriskBOX's Kotlin/Compose implementation cannot be copied blindly
 into Wcoom's obfuscated BoxProxy APK. First map its settings model,
