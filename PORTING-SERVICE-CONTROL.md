@@ -1,25 +1,42 @@
-# Service Control porting notes
+# Honk BoxProxy Service Control port
 
-This file is preserved by the clean upstream import workflow.
+## Clean baseline
+This branch is rebuilt from the current Wcoom/honk-android main branch.
+Previous custom app skeletons, Honk4Magisk experiments, cellular-only
+patches, and prior BoxProxy integration patches are intentionally not
+carried forward.
 
-The clean branch must be based on Wcoom/honk-android, not on the previous
-Honk-Android-App implementation. The desired result is a Honk-only BoxProxy
-client with AsteriskBOX-style Service Control semantics.
+## Target architecture
+- Keep Wcoom BoxProxy Honk client, official honk-core, boxctl and Doona.
+- Replace the old network-match-as-the-service-owner model with an
+  AsteriskBOX-style Service Control manager.
+- Keep network observation as an event source, not as the lifecycle
+  owner.
+- Keep the controller alive while honk-core is stopped.
+- Route all start/stop/restart requests through one serialized
+  lifecycle supervisor and query actual boxctl/core state before
+  publishing UI state.
+- Add independent Wi-Fi connect/disconnect, SSID/BSSID rules,
+  schedule, screen lock/unlock, boot and recovery triggers where
+  supported by Android and the BoxProxy host app.
+- Do not import AsteriskBOX's sing-box/asteriskd runtime. Adapt its
+  Service Control model to Wcoom's boxctl + official honk-core.
 
-Do not copy AsteriskBOX's sing-box engine, asteriskd, or unrelated runtime.
-Port the Service Control model only:
-- declarative trigger settings and validation;
-- a persistent controller independent of honk-core process lifetime;
-- a serialized supervisor for start/stop/restart;
-- actual process/datapath reconciliation;
-- network, SSID/BSSID, schedule and screen-state triggers;
-- robust restart/recovery and UI operation state.
+## Porting constraints
+AsteriskBOX's Kotlin/Compose implementation cannot be copied blindly
+into Wcoom's obfuscated BoxProxy APK. First map its settings model,
+validation, operation state and RootSupervisor lifecycle semantics;
+then implement equivalent BoxProxy-facing controls and boxctl
+operations with explicit tests. Do not claim a feature is ported
+until both trigger handling and real core state have been verified.
 
-Wcoom's boxctl remains the Honk service adapter. Network observation is an
-input to the controller, not the controller itself. Keep Doona and the official
-honk-core dataplane unchanged unless a demonstrated compatibility issue
-requires a narrowly scoped patch.
-
-The upstream import is the first phase. The APK rebuild is gated on obtaining
-the matching upstream BoxProxy Honk base APK required by Wcoom's build script;
-never substitute a random or incompatible BoxProxy APK.
+## Validation gates
+1. Upstream repository hygiene and Rust tests pass.
+2. boxctl start/stop/status are serialized and idempotent.
+3. Monitor/controller remains alive when honk-core is stopped.
+4. Network, schedule and screen events do not race or cause duplicate
+   starts/stops.
+5. UI state is reconciled against actual honk-core PID and datapath.
+6. ARM64 Android build succeeds and resulting APK is installable.
+7. Root-device test verifies Wi-Fi direct/proxy behavior only as
+   configured; Android Private DNS remains user-controlled.
