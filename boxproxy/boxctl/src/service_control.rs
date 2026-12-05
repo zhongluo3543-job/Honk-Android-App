@@ -87,6 +87,94 @@ pub fn wifi_events_enabled(config: &crate::config::Config) -> bool {
         .unwrap_or(false)
 }
 
+/// Return at most one schedule event for the current local minute. Stop wins
+/// if both expressions match the same minute, avoiding contradictory actions.
+pub fn scheduled_event_for_minute(
+    config: &crate::config::Config,
+) -> Option<(u64, ServiceControlEvent)> {
+    let settings = load_settings(config).ok()?;
+    if !settings.enabled || !settings.schedule.enabled {
+        return None;
+    }
+
+    let epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let minute_key = epoch / 60;
+    let mut timestamp = epoch as libc::time_t;
+    let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
+    let local_ptr = unsafe { libc::localtime_r(&mut timestamp, local.as_mut_ptr()) };
+    if local_ptr.is_null() {
+        return None;
+    }
+    let local = unsafe { local.assume_init() };
+
+    let minute = local.tm_min;
+    let hour = local.tm_hour;
+    let day = local.tm_mday;
+    let month = local.tm_mon + 1;
+    let weekday = local.tm_wday;
+
+    let stop = cron_matches(
+        &settings.schedule.stop_cron,
+        [minute, hour, day, month, weekday],
+    );
+    let start = cron_matches(
+        &settings.schedule.start_cron,
+        [minute, hour, day, month, weekday],
+    );
+
+    if stop {
+        Some((minute_key, ServiceControlEvent::ScheduleStop))
+    } else if start {
+        Some((minute_key, ServiceControlEvent::ScheduleStart))
+    } else {
+        Some((minute_key, ServiceControlEvent::ScheduleStart)).filter(|_| false)
+    }
+}
+
+fn cron_matches(expression: &str, values: [i32; 5]) -> bool {
+    let fields: Vec<&str> = expression.split_whitespace().collect();
+    fields.len() == 5
+        && fields
+            .iter()
+            .zip(values)
+            .enumerate()
+            .all(|(index, (field, value))| {
+                cron_field_matches(field, value, if index == 4 { 7 } else { 0 })
+            })
+}
+
+fn cron_field_matches(field: &str, value: i32, sunday_alias: i32) -> bool {
+    field.split(',').any(|term| {
+        let mut parts = term.split('/');
+        let base = parts.next().unwrap_or_default();
+        let step = parts
+            .next()
+            .and_then(|value| value.parse::<i32>().ok())
+            .unwrap_or(1);
+        if step <= 0 || parts.next().is_some() {
+            return false;
+        }
+        let (start, end) = if base == "*" {
+            (0, if sunday_alias == 7 { 7 } else { [59, 23, 31, 12, 7][0] })
+        } else if let Some((start, end)) = base.split_once('-') {
+            let (Ok(start), Ok(end)) = (start.parse::<i32>(), end.parse::<i32>()) else {
+                return false;
+            };
+            (start, end)
+        } else {
+            let Ok(value) = base.parse::<i32>() else {
+                return false;
+            };
+            (value, value)
+        };
+        let matches = value >= start && value <= end && (value - start) % step == 0;
+        matches || (sunday_alias == 7 && value == 0 && start <= 7 && end == 7)
+    })
+}
+
 /// Load the last atomically-published Service Control policy.
 pub fn load_settings(config: &crate::config::Config) -> crate::Result<ServiceControlSettings> {
     let path = config.paths.state.join(SETTINGS_FILE);
