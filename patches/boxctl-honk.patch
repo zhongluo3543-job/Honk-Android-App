@@ -2438,7 +2438,7 @@ diff --git a/boxctl/src/control.rs b/boxctl/src/control.rs
 index 0000000..0000000 100644
 --- a/boxctl/src/control.rs
 +++ b/boxctl/src/control.rs
-@@ -1,207 +1,248 @@
+@@ -1,207 +1,250 @@
 -use crate::config::Config;
 -use crate::core_config;
 -use crate::exec::Runner;
@@ -2781,8 +2781,10 @@ index 0000000..0000000 100644
 +
 +pub fn boot(config: &Config, runner: &Runner) -> Result<()> {
 +    if crate::service_control::is_enabled(config) {
-+        // Restore the independent policy supervisor first. It decides whether
-+        // a boot-time trigger should start the core; legacy Network Match no
++        // Force one initial network reconciliation after boot. This ensures
++        // an unchanged Wi-Fi connection is still evaluated after process death.
++        let _ = std::fs::remove_file(config.paths.state.join("last_wifi_state"));
++        // Restore the independent policy supervisor; legacy Network Match no
 +        // longer owns startup decisions.
 +        return monitor::run(config, runner);
 +    }
@@ -2999,7 +3001,7 @@ new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/boxctl/src/service_control.rs
-@@ -0,0 +1,407 @@
+@@ -0,0 +1,511 @@
 +//! Declarative Service Control policy model ported from AsteriskBOX.
 +//!
 +//! This module deliberately contains policy only. Android event collection and
@@ -3074,6 +3076,110 @@ index 0000000..0000000
 +}
 +
 +const SETTINGS_FILE: &str = "service_control.json";
++
++/// Load the atomically-published Service Control policy.
++pub fn load_settings(config: &crate::config::Config) -> crate::Result<ServiceControlSettings> {
++    let path = config.paths.state.join(SETTINGS_FILE);
++    match fs::read(&path) {
++        Ok(bytes) => serde_json::from_slice::<ServiceControlSettings>(&bytes)
++            .map(ServiceControlSettings::normalized)
++            .map_err(|err| format!("parse Service Control settings {} failed: {err}", path.display())),
++        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(ServiceControlSettings::default()),
++        Err(err) => Err(format!("read Service Control settings {} failed: {err}", path.display())),
++    }
++}
++
++/// Validate and atomically publish settings under the lifecycle operation lock.
++pub fn save_settings(
++    config: &crate::config::Config,
++    settings: &ServiceControlSettings,
++) -> crate::Result<()> {
++    crate::control::with_operation_lock(config, || {
++        let path: PathBuf = config.paths.state.join(SETTINGS_FILE);
++        fs::create_dir_all(&config.paths.state)
++            .map_err(|err| format!("create Service Control state directory failed: {err}"))?;
++        validate_settings(settings)?;
++        let normalized = settings.clone().normalized();
++        let bytes = serde_json::to_vec_pretty(&normalized)
++            .map_err(|err| format!("encode Service Control settings failed: {err}"))?;
++        crate::atomic_file::write_atomic(&path, &bytes, None)
++            .map_err(|err| format!("save Service Control settings {} failed: {err}", path.display()))
++    })
++}
++
++pub fn validate_settings(settings: &ServiceControlSettings) -> crate::Result<()> {
++    if !settings.enabled {
++        return Ok(());
++    }
++    if settings.schedule.enabled {
++        validate_cron(&settings.schedule.start_cron)
++            .map_err(|reason| format!("invalid schedule start expression: {reason}"))?;
++        validate_cron(&settings.schedule.stop_cron)
++            .map_err(|reason| format!("invalid schedule stop expression: {reason}"))?;
++    }
++    if !settings.wifi.enabled {
++        return Ok(());
++    }
++    for (name, rule) in [
++        ("connectStart", &settings.wifi.connect_start),
++        ("connectStop", &settings.wifi.connect_stop),
++        ("disconnectStart", &settings.wifi.disconnect_start),
++        ("disconnectStop", &settings.wifi.disconnect_stop),
++    ] {
++        if !rule.enabled {
++            continue;
++        }
++        if rule.ssids.len() > MAX_MATCH_ENTRIES || rule.bssids.len() > MAX_MATCH_ENTRIES {
++            return Err(format!("{name} exceeds the {MAX_MATCH_ENTRIES}-entry limit"));
++        }
++        if rule.ssids.iter().any(|ssid| ssid.is_empty() || ssid.len() > 32) {
++            return Err(format!("{name} contains an SSID outside the 1..=32 byte limit"));
++        }
++        if rule.bssids.iter().any(|bssid| normalize_bssid(bssid).is_none()) {
++            return Err(format!("{name} contains an invalid BSSID"));
++        }
++    }
++    Ok(())
++}
++
++fn validate_cron(value: &str) -> std::result::Result<(), &'static str> {
++    let fields: Vec<&str> = value.split_whitespace().collect();
++    if fields.len() != 5 {
++        return Err("expected five cron fields");
++    }
++    let ranges = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)];
++    for (field, (minimum, maximum)) in fields.iter().zip(ranges) {
++        for term in field.split(',') {
++            if term.is_empty() {
++                return Err("empty cron list item");
++            }
++            let mut step_parts = term.split('/');
++            let base = step_parts.next().unwrap_or_default();
++            if let Some(step) = step_parts.next() {
++                if step.parse::<u32>().ok().filter(|value| *value > 0).is_none() {
++                    return Err("step must be a positive integer");
++                }
++            }
++            if step_parts.next().is_some() || base.is_empty() {
++                return Err("invalid step syntax");
++            }
++            if base == "*" {
++                continue;
++            }
++            let mut bounds = base.split('-');
++            let start = bounds.next().unwrap_or_default().parse::<i32>().ok();
++            let end = bounds.next().map(|value| value.parse::<i32>().ok()).unwrap_or(start);
++            if bounds.next().is_some() || start.is_none() || end.is_none() {
++                return Err("invalid range syntax");
++            }
++            let (start, end) = (start.unwrap(), end.unwrap());
++            if start < minimum || start > maximum || end < minimum || end > maximum || start > end {
++                return Err("cron value is out of range");
++            }
++        }
++    }
++    Ok(())
++}
 +
 +/// True when the independent Service Control supervisor should remain alive,
 +/// even if the Honk core itself is stopped.
@@ -3743,6 +3849,943 @@ index 0000000..0000000 100644
 +    println!("network monitor: {}", if running { "running" } else { "stopped" });
 +    Ok(())
 +}
+diff --git a/boxctl/src/monitor/policy.rs b/boxctl/src/monitor/policy.rs
+index 0000000..0000000 100644
+--- a/boxctl/src/monitor/policy.rs
++++ b/boxctl/src/monitor/policy.rs
+@@ -1,290 +1,171 @@
+-use super::*;
+-use crate::control;
+-
+-pub(super) fn apply_network_control_policy(
+-    config: &Config,
+-    runner: &Runner,
+-    mut observation: WifiObservation,
+-) -> Result<NetworkPolicyResult> {
+-    if !config.wifi_network_control_enabled {
+-        return Ok(NetworkPolicyResult {
+-            observation,
+-            handled: true,
+-        });
+-    }
+-
+-    if observation.connected {
+-        refresh_connected_ip(runner, &mut observation);
+-        if observation.ip.is_none() {
+-            control_log_key(
+-                config,
+-                LogKey::WifiPending,
+-                &[observation_arg(&observation)],
+-            );
+-            return Ok(NetworkPolicyResult {
+-                observation,
+-                handled: false,
+-            });
+-        }
+-    }
+-
+-    let should_enable = should_enable_service(config, &observation);
+-    let action = if should_enable {
+-        start_service_if_needed(config, runner)
+-    } else {
+-        stop_service_if_needed(config, runner)
+-    };
+-
+-    match action {
+-        Ok(action) => control_log_key(
+-            config,
+-            LogKey::WifiPolicyApplied,
+-            &[
+-                observation_arg(&observation),
+-                policy_arg(should_enable),
+-                action_arg(action),
+-            ],
+-        ),
+-        Err(err) => {
+-            control_log_key(
+-                config,
+-                LogKey::WifiPolicyFailed,
+-                &[
+-                    observation_arg(&observation),
+-                    policy_arg(should_enable),
+-                    arg("error", &err),
+-                ],
+-            );
+-            return Err(err);
+-        }
+-    }
+-
+-    Ok(NetworkPolicyResult {
+-        observation,
+-        handled: true,
+-    })
+-}
+-
+-pub(super) fn refresh_connected_ip(runner: &Runner, observation: &mut WifiObservation) {
+-    if observation.ip.is_some() {
+-        return;
+-    }
+-
+-    for attempt in 1..WIFI_IP_RETRIES {
+-        thread::sleep(Duration::from_millis(WIFI_IP_RETRY_DELAY_MS));
+-        observation.ip = get_wifi_ip(runner, &observation.iface);
+-        if observation.ip.is_some() || attempt + 1 >= WIFI_IP_RETRIES {
+-            break;
+-        }
+-    }
+-}
+-
+-pub(super) fn run_ip_monitor_once(config: &Config, runner: &Runner) -> Result<()> {
+-    let mut socket = open_route_event_socket()?;
+-    let (tx, rx) = mpsc::channel::<Result<()>>();
+-    let reader_handle = thread::spawn(move || loop {
+-        match wait_for_route_event(&mut socket) {
+-            Ok(()) => {
+-                if tx.send(Ok(())).is_err() {
+-                    break;
+-                }
+-            }
+-            Err(err) => {
+-                let _ = tx.send(Err(err));
+-                break;
+-            }
+-        }
+-    });
+-
+-    let mut live = LiveConfigCache::new();
+-    let mut iface_cache: Option<String> = None;
+-
+-    reconcile_network_state(config, runner, &mut live, &mut iface_cache);
+-
+-    while let Ok(event) = rx.recv() {
+-        event?;
+-        wait_for_network_event_quiet(&rx)?;
+-        reconcile_network_state(config, runner, &mut live, &mut iface_cache);
+-    }
+-
+-    let _ = reader_handle.join();
+-    Err("route netlink event stream ended".to_string())
+-}
+-
+-fn reconcile_network_state(
+-    config: &Config,
+-    runner: &Runner,
+-    live: &mut LiveConfigCache,
+-    iface_cache: &mut Option<String>,
+-) {
+-    let live_config = live.get(config);
+-    if let Err(err) = handle_network_change(live_config, runner, iface_cache) {
+-        logger::warn_key(
+-            live_config,
+-            LogKey::NetworkRecalcFailed,
+-            &[arg("error", err)],
+-        );
+-    }
+-}
+-
+-const LIVE_CONFIG_RECHECK_INTERVAL: Duration = Duration::from_secs(1);
+-
+-struct LiveConfigCache {
+-    cached: Option<Config>,
+-    revision: Option<RuntimeConfigRevision>,
+-    checked_at: Option<Instant>,
+-}
+-
+-impl LiveConfigCache {
+-    fn new() -> Self {
+-        Self {
+-            cached: None,
+-            revision: None,
+-            checked_at: None,
+-        }
+-    }
+-
+-    fn get(&mut self, base: &Config) -> &Config {
+-        let should_check = self.cached.is_none()
+-            || self
+-                .checked_at
+-                .map(|at| at.elapsed() >= LIVE_CONFIG_RECHECK_INTERVAL)
+-                .unwrap_or(true);
+-        if should_check {
+-            let revision = runtime_config_revision(&base.paths.db);
+-            if self.cached.is_none() {
+-                self.cached = Some(base.clone());
+-            } else if self.revision.as_ref() != Some(&revision) {
+-                self.cached = Some(load_live_config(base));
+-            }
+-            self.revision = Some(revision);
+-            self.checked_at = Some(Instant::now());
+-        }
+-        self.cached.as_ref().unwrap()
+-    }
+-}
+-
+-#[derive(Clone, Debug, PartialEq, Eq)]
+-struct RuntimeConfigRevision {
+-    database: FileRevision,
+-    wal: FileRevision,
+-}
+-
+-#[derive(Clone, Debug, PartialEq, Eq)]
+-struct FileRevision {
+-    modified: Option<std::time::SystemTime>,
+-    len: Option<u64>,
+-}
+-
+-fn runtime_config_revision(path: &std::path::Path) -> RuntimeConfigRevision {
+-    RuntimeConfigRevision {
+-        database: file_revision(path),
+-        wal: file_revision(&sqlite_sidecar_path(path, "-wal")),
+-    }
+-}
+-
+-fn file_revision(path: &std::path::Path) -> FileRevision {
+-    let metadata = fs::metadata(path).ok();
+-    FileRevision {
+-        modified: metadata
+-            .as_ref()
+-            .and_then(|metadata| metadata.modified().ok()),
+-        len: metadata.as_ref().map(|metadata| metadata.len()),
+-    }
+-}
+-
+-fn sqlite_sidecar_path(path: &std::path::Path, suffix: &str) -> std::path::PathBuf {
+-    let mut value = path.as_os_str().to_os_string();
+-    value.push(suffix);
+-    value.into()
+-}
+-
+-pub(super) fn wait_for_network_event_quiet(rx: &mpsc::Receiver<Result<()>>) -> Result<()> {
+-    let started = Instant::now();
+-    let quiet = Duration::from_millis(WIFI_EVENT_DEBOUNCE_MS);
+-    let max_wait = Duration::from_millis(WIFI_EVENT_MAX_DEBOUNCE_MS);
+-    loop {
+-        match rx.recv_timeout(quiet) {
+-            Ok(Ok(())) if started.elapsed() < max_wait => continue,
+-            Ok(Ok(())) => break,
+-            Ok(Err(err)) => return Err(err),
+-            Err(mpsc::RecvTimeoutError::Timeout) => break,
+-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+-        }
+-    }
+-    Ok(())
+-}
+-
+-pub(super) fn start_service_if_needed(config: &Config, runner: &Runner) -> Result<ServiceAction> {
+-    if service::is_running(config, runner) {
+-        return Ok(ServiceAction::AlreadyRunning);
+-    }
+-
+-    control::up_from_monitor(config, runner)?;
+-    Ok(ServiceAction::Started)
+-}
+-
+-pub(super) fn stop_service_if_needed(config: &Config, runner: &Runner) -> Result<ServiceAction> {
+-    if !service::is_running(config, runner) {
+-        return Ok(ServiceAction::AlreadyStopped);
+-    }
+-
+-    control::down_from_monitor(config, runner)?;
+-    Ok(ServiceAction::Stopped)
+-}
+-
+-pub(super) fn refresh_local_ip_rules_if_running(config: &Config, runner: &Runner) -> Result<()> {
+-    control::with_operation_lock(config, || {
+-        if !service::is_running(config, runner) {
+-            return Ok(());
+-        }
+-        rules::refresh_local_ip_rules(config, runner)
+-    })
+-}
+-
+-pub(super) fn should_enable_service(config: &Config, observation: &WifiObservation) -> bool {
+-    if !observation.connected {
+-        return config.wifi_use_on_disconnect;
+-    }
+-
+-    if !config.wifi_use_on_connect {
+-        return false;
+-    }
+-
+-    if !config.wifi_enable_ssid_matching {
+-        return true;
+-    }
+-
+-    let matched = if !config.wifi_bssids.is_empty() && observation.bssid != "unknown" {
+-        contains_exact(&config.wifi_bssids, &observation.bssid)
+-    } else if !config.wifi_ssids.is_empty() {
+-        contains_exact(&config.wifi_ssids, &observation.ssid)
+-    } else {
+-        false
+-    };
+-
+-    if matched {
+-        config.wifi_list_mode == "whitelist"
+-    } else {
+-        config.wifi_list_mode != "whitelist"
+-    }
+-}
+-
+-pub(super) fn observation_arg(observation: &WifiObservation) -> logger::LogArg {
+-    logger::wifi_observation_arg(
+-        "observation",
+-        observation.connected,
+-        &observation.ssid,
+-        &observation.bssid,
+-        &observation.iface,
+-        observation.ip.as_deref(),
+-    )
+-}
+-
+-pub(super) fn policy_arg(enabled: bool) -> logger::LogArg {
+-    logger::wifi_policy_arg("policy", enabled)
+-}
+-
+-pub(super) fn action_arg(action: ServiceAction) -> logger::LogArg {
+-    logger::wifi_action_arg("action", action.log_id())
+-}
++use super::*;
++
++pub(super) fn run_ip_monitor_once(config: &Config, runner: &Runner) -> Result<()> {
++    let mut socket = open_route_event_socket()?;
++    let (tx, rx) = mpsc::channel::<Result<()>>();
++    let reader_handle = thread::spawn(move || loop {
++        match wait_for_route_event(&mut socket) {
++            Ok(()) => {
++                if tx.send(Ok(())).is_err() {
++                    break;
++                }
++            }
++            Err(err) => {
++                let _ = tx.send(Err(err));
++                break;
++            }
++        }
++    });
++
++    let mut live = LiveConfigCache::new();
++    let mut iface_cache: Option<String> = None;
++
++    reconcile_network_state(config, runner, &mut live, &mut iface_cache);
++    let mut last_schedule_minute = None;
++
++    loop {
++        match rx.recv_timeout(Duration::from_secs(1)) {
++            Ok(event) => {
++                event?;
++                wait_for_network_event_quiet(&rx)?;
++                reconcile_network_state(config, runner, &mut live, &mut iface_cache);
++            }
++            Err(mpsc::RecvTimeoutError::Timeout) => {}
++            Err(mpsc::RecvTimeoutError::Disconnected) => break,
++        }
++
++        let live_config = live.get(config);
++        if let Some((minute, event)) =
++            crate::service_control::scheduled_event_for_minute(live_config)
++        {
++            if last_schedule_minute != Some(minute) {
++                last_schedule_minute = Some(minute);
++                if let Err(err) =
++                    crate::service_control::dispatch_event(live_config, runner, event)
++                {
++                    logger::warn_key(
++                        live_config,
++                        LogKey::NetworkRecalcFailed,
++                        &[arg("error", err)],
++                    );
++                }
++            }
++        }
++    }
++
++    let _ = reader_handle.join();
++    Err("route netlink event stream ended".to_string())
++}
++
++fn reconcile_network_state(
++    config: &Config,
++    runner: &Runner,
++    live: &mut LiveConfigCache,
++    iface_cache: &mut Option<String>,
++) {
++    let live_config = live.get(config);
++    if let Err(err) = handle_network_change(live_config, runner, iface_cache) {
++        logger::warn_key(
++            live_config,
++            LogKey::NetworkRecalcFailed,
++            &[arg("error", err)],
++        );
++    }
++}
++
++const LIVE_CONFIG_RECHECK_INTERVAL: Duration = Duration::from_secs(1);
++
++struct LiveConfigCache {
++    cached: Option<Config>,
++    revision: Option<RuntimeConfigRevision>,
++    checked_at: Option<Instant>,
++}
++
++impl LiveConfigCache {
++    fn new() -> Self {
++        Self {
++            cached: None,
++            revision: None,
++            checked_at: None,
++        }
++    }
++
++    fn get(&mut self, base: &Config) -> &Config {
++        let should_check = self.cached.is_none()
++            || self
++                .checked_at
++                .map(|at| at.elapsed() >= LIVE_CONFIG_RECHECK_INTERVAL)
++                .unwrap_or(true);
++        if should_check {
++            let revision = runtime_config_revision(&base.paths.db);
++            if self.cached.is_none() {
++                self.cached = Some(base.clone());
++            } else if self.revision.as_ref() != Some(&revision) {
++                self.cached = Some(load_live_config(base));
++            }
++            self.revision = Some(revision);
++            self.checked_at = Some(Instant::now());
++        }
++        self.cached.as_ref().unwrap()
++    }
++}
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++struct RuntimeConfigRevision {
++    database: FileRevision,
++    wal: FileRevision,
++}
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++struct FileRevision {
++    modified: Option<std::time::SystemTime>,
++    len: Option<u64>,
++}
++
++fn runtime_config_revision(path: &std::path::Path) -> RuntimeConfigRevision {
++    RuntimeConfigRevision {
++        database: file_revision(path),
++        wal: file_revision(&sqlite_sidecar_path(path, "-wal")),
++    }
++}
++
++fn file_revision(path: &std::path::Path) -> FileRevision {
++    let metadata = fs::metadata(path).ok();
++    FileRevision {
++        modified: metadata
++            .as_ref()
++            .and_then(|metadata| metadata.modified().ok()),
++        len: metadata.as_ref().map(|metadata| metadata.len()),
++    }
++}
++
++fn sqlite_sidecar_path(path: &std::path::Path, suffix: &str) -> std::path::PathBuf {
++    let mut value = path.as_os_str().to_os_string();
++    value.push(suffix);
++    value.into()
++}
++
++pub(super) fn wait_for_network_event_quiet(rx: &mpsc::Receiver<Result<()>>) -> Result<()> {
++    let started = Instant::now();
++    let quiet = Duration::from_millis(WIFI_EVENT_DEBOUNCE_MS);
++    let max_wait = Duration::from_millis(WIFI_EVENT_MAX_DEBOUNCE_MS);
++    loop {
++        match rx.recv_timeout(quiet) {
++            Ok(Ok(())) if started.elapsed() < max_wait => continue,
++            Ok(Ok(())) => break,
++            Ok(Err(err)) => return Err(err),
++            Err(mpsc::RecvTimeoutError::Timeout) => break,
++            Err(mpsc::RecvTimeoutError::Disconnected) => break,
++        }
++    }
++    Ok(())
++}
++
++pub(super) fn refresh_local_ip_rules_if_running(config: &Config, runner: &Runner) -> Result<()> {
++    crate::control::with_operation_lock(config, || {
++        if !service::is_running(config, runner) {
++            return Ok(());
++        }
++        crate::rules::refresh_local_ip_rules(config, runner)
++    })
++}
+diff --git a/boxctl/src/monitor/state.rs b/boxctl/src/monitor/state.rs
+index 0000000..0000000 100644
+--- a/boxctl/src/monitor/state.rs
++++ b/boxctl/src/monitor/state.rs
+@@ -1,31 +1,29 @@
+-use super::*;
+-
+-pub(super) fn save_wifi_state(config: &Config, observation: &WifiObservation) -> Result<()> {
+-    let path = config.paths.state.join("last_wifi_state");
+-    crate::atomic_file::write_atomic(&path, wifi_state_key(observation).as_bytes(), None)
+-        .map_err(|err| format!("save Wi-Fi state {} failed: {err}", path.display()))
+-}
+-
+-pub(super) fn wifi_state_matches(config: &Config, observation: &WifiObservation) -> bool {
+-    fs::read_to_string(config.paths.state.join("last_wifi_state"))
+-        .ok()
+-        .map(|value| value.trim() == wifi_state_key(observation))
+-        .unwrap_or(false)
+-}
+-
+-pub(super) fn wifi_state_key(observation: &WifiObservation) -> String {
+-    format!(
+-        "connected={}|ssid={}|bssid={}|ip={}",
+-        observation.connected,
+-        observation.ssid,
+-        observation.bssid,
+-        observation.ip.as_deref().unwrap_or("")
+-    )
+-}
+-
+-pub(super) fn control_log_key(config: &Config, key: LogKey, args: &[logger::LogArg]) {
+-    if !config.wifi_enable_log {
+-        return;
+-    }
+-    logger::net_info_key(config, key, args);
+-}
++use super::*;
++
++pub(super) fn save_wifi_state(config: &Config, observation: &WifiObservation) -> Result<()> {
++    let path = config.paths.state.join("last_wifi_state");
++    crate::atomic_file::write_atomic(&path, wifi_state_key(observation).as_bytes(), None)
++        .map_err(|err| format!("save Wi-Fi state {} failed: {err}", path.display()))
++}
++
++pub(super) fn wifi_connection_state_matches(config: &Config, observation: &WifiObservation) -> bool {
++    fs::read_to_string(config.paths.state.join("last_wifi_state"))
++        .ok()
++        .map(|value| {
++            let previous = value.trim().split("|ip=").next().unwrap_or_default();
++            let current = wifi_state_key(observation).split("|ip=").next().unwrap_or_default().to_owned();
++            previous == current
++        })
++        .unwrap_or(false)
++}
++
++pub(super) fn wifi_state_key(observation: &WifiObservation) -> String {
++    format!(
++        "connected={}|ssid={}|bssid={}|ip={}",
++        observation.connected,
++        observation.ssid,
++        observation.bssid,
++        observation.ip.as_deref().unwrap_or("")
++    )
++}
++
+diff --git a/boxctl/src/monitor/watcher.rs b/boxctl/src/monitor/watcher.rs
+index 0000000..0000000 100644
+--- a/boxctl/src/monitor/watcher.rs
++++ b/boxctl/src/monitor/watcher.rs
+@@ -1,195 +1,205 @@
+-use super::*;
+-
+-pub(super) fn monitor_worker_requested() -> bool {
+-    env::var_os(MONITOR_WORKER_ENV).is_some()
+-}
+-
+-pub(super) fn monitor_worker(config: &Config, runner: &Runner) -> Result<()> {
+-    let Some(_lock) = acquire_monitor_lock(config)? else {
+-        return Ok(());
+-    };
+-
+-    if !monitor_required(config, runner) {
+-        return Ok(());
+-    }
+-
+-    loop {
+-        match run_ip_monitor_once(config, runner) {
+-            Ok(()) => {}
+-            Err(err) => {
+-                let live_config = load_live_config(config);
+-                logger::warn_key(
+-                    &live_config,
+-                    LogKey::NetworkMonitorRetrying,
+-                    &[arg("error", err)],
+-                )
+-            }
+-        }
+-        let live_config = load_live_config(config);
+-        if !monitor_required(&live_config, runner) {
+-            return Ok(());
+-        }
+-        thread::sleep(Duration::from_secs(2));
+-    }
+-}
+-
+-pub(super) fn monitor_required(config: &Config, runner: &Runner) -> bool {
+-    if config.wifi_network_control_enabled {
+-        return true;
+-    }
+-
+-    service::is_running(config, runner) && config.network_mode != crate::config::NetworkMode::Tun
+-}
+-
+-pub(super) fn monitor_worker_running(config: &Config) -> bool {
+-    let path = monitor_lock_path(config);
+-    if let Some(identity) = read_monitor_identity(&path) {
+-        if monitor_identity_matches(&identity) {
+-            return true;
+-        }
+-    }
+-
+-    if monitor_lock_is_held(&path) {
+-        return true;
+-    }
+-    let _ = fs::remove_file(path);
+-    false
+-}
+-
+-pub(super) fn stop_monitor_worker(config: &Config, runner: &Runner) -> Result<()> {
+-    let path = monitor_lock_path(config);
+-    let Some(identity) = read_monitor_identity(&path) else {
+-        if monitor_lock_is_held(&path) {
+-            return Err("monitor lock identity is missing or invalid; refusing to signal an unverified process".to_string());
+-        }
+-        let _ = fs::remove_file(path);
+-        return Ok(());
+-    };
+-
+-    if !monitor_identity_matches(&identity) {
+-        if monitor_lock_is_held(&path) {
+-            return Err(
+-                "monitor identity cannot be verified; refusing to signal an unverified process"
+-                    .to_string(),
+-            );
+-        }
+-        let _ = fs::remove_file(path);
+-        return Ok(());
+-    }
+-
+-    logger::info_key(config, LogKey::NetworkMonitorStopped, &[]);
+-    signal_monitor_process_group(runner, identity.pid, SIGTERM);
+-    for _ in 0..20 {
+-        if !monitor_identity_matches(&identity) {
+-            if monitor_lock_is_held(&path) {
+-                return Err(
+-                    "monitor identity cannot be verified after SIGTERM; refusing SIGKILL"
+-                        .to_string(),
+-                );
+-            }
+-            let _ = fs::remove_file(&path);
+-            return Ok(());
+-        }
+-        thread::sleep(Duration::from_millis(100));
+-    }
+-
+-    if !monitor_identity_matches(&identity) {
+-        return Err("monitor identity changed before SIGKILL; refusing to signal it".to_string());
+-    }
+-    signal_monitor_process_group(runner, identity.pid, SIGKILL);
+-    for _ in 0..10 {
+-        if !monitor_identity_matches(&identity) {
+-            if monitor_lock_is_held(&path) {
+-                return Err(
+-                    "monitor identity cannot be verified after SIGKILL; retaining lock".to_string(),
+-                );
+-            }
+-            let _ = fs::remove_file(&path);
+-            return Ok(());
+-        }
+-        thread::sleep(Duration::from_millis(100));
+-    }
+-
+-    Err("monitor remains alive after SIGKILL; retaining lock".to_string())
+-}
+-
+-fn signal_monitor_process_group(runner: &Runner, pid: u32, sig: i32) {
+-    #[cfg(unix)]
+-    {
+-        if let Ok(pid_num) = i32::try_from(pid) {
+-            runner.signal(-pid_num, sig);
+-            runner.signal(pid_num, sig);
+-        }
+-    }
+-    #[cfg(not(unix))]
+-    {
+-        if let Ok(pid_num) = i32::try_from(pid) {
+-            runner.signal(pid_num, sig);
+-        }
+-    }
+-}
+-
+-pub(super) fn spawn_monitor_worker(config: &Config) -> Result<()> {
+-    let exe = env::current_exe().unwrap_or_else(|_| config.paths.bin.join("boxctl"));
+-    let token = generate_monitor_token()?;
+-    let mut command = Command::new(exe);
+-    command
+-        .arg("--db")
+-        .arg(config.paths.db.as_os_str())
+-        .arg("monitor")
+-        .env(MONITOR_WORKER_ENV, "1")
+-        .env(MONITOR_TOKEN_ENV, token)
+-        .stdin(Stdio::null())
+-        .stdout(Stdio::null())
+-        .stderr(Stdio::null());
+-
+-    #[cfg(unix)]
+-    unsafe {
+-        command.pre_exec(|| {
+-            nix::unistd::setsid()
+-                .map(|_| ())
+-                .map_err(std::io::Error::from)
+-        });
+-    }
+-
+-    command
+-        .spawn()
+-        .map_err(|err| format!("start network monitor failed: {err}"))?;
+-    Ok(())
+-}
+-
+-pub(super) fn handle_network_change(
+-    live_config: &Config,
+-    runner: &Runner,
+-    iface_cache: &mut Option<String>,
+-) -> Result<()> {
+-    let observation = current_observation_cached(runner, iface_cache);
+-    let state_changed = !wifi_state_matches(live_config, &observation);
+-
+-    if state_changed {
+-        let result = apply_network_control_policy(live_config, runner, observation)?;
+-        if result.handled {
+-            save_wifi_state(live_config, &result.observation)?;
+-        }
+-    }
+-
+-    if let Err(err) = refresh_local_ip_rules_if_running(live_config, runner) {
+-        logger::warn_key(
+-            live_config,
+-            LogKey::LocalIpLoopUpdateFailed,
+-            &[arg("error", err)],
+-        );
+-    }
+-    Ok(())
+-}
+-
+-pub(super) fn load_live_config(config: &Config) -> Config {
+-    Config::load(config.paths.clone(), ConfigOverrides::default()).unwrap_or_else(|err| {
+-        logger::warn_key(
+-            config,
+-            LogKey::RuntimeConfigReadFailed,
+-            &[arg("error", err)],
+-        );
+-        config.clone()
+-    })
+-}
++use super::*;
++
++pub(super) fn monitor_worker_requested() -> bool {
++    env::var_os(MONITOR_WORKER_ENV).is_some()
++}
++
++pub(super) fn monitor_worker(config: &Config, runner: &Runner) -> Result<()> {
++    let Some(_lock) = acquire_monitor_lock(config)? else {
++        return Ok(());
++    };
++
++    if !monitor_required(config, runner) {
++        return Ok(());
++    }
++
++    loop {
++        match run_ip_monitor_once(config, runner) {
++            Ok(()) => {}
++            Err(err) => {
++                let live_config = load_live_config(config);
++                logger::warn_key(
++                    &live_config,
++                    LogKey::NetworkMonitorRetrying,
++                    &[arg("error", err)],
++                )
++            }
++        }
++        let live_config = load_live_config(config);
++        if !monitor_required(&live_config, runner) {
++            return Ok(());
++        }
++        thread::sleep(Duration::from_secs(2));
++    }
++}
++
++pub(super) fn monitor_required(config: &Config, runner: &Runner) -> bool {
++    // The monitor is the independent Service Control supervisor. It must not
++    // exit merely because the proxy core is stopped.
++    crate::service_control::is_enabled(config)
++        || (service::is_running(config, runner)
++            && config.network_mode != crate::config::NetworkMode::Tun)
++}
++
++pub(super) fn monitor_worker_running(config: &Config) -> bool {
++    let path = monitor_lock_path(config);
++    if let Some(identity) = read_monitor_identity(&path) {
++        if monitor_identity_matches(&identity) {
++            return true;
++        }
++    }
++
++    if monitor_lock_is_held(&path) {
++        return true;
++    }
++    let _ = fs::remove_file(path);
++    false
++}
++
++pub(super) fn stop_monitor_worker(config: &Config, runner: &Runner) -> Result<()> {
++    let path = monitor_lock_path(config);
++    let Some(identity) = read_monitor_identity(&path) else {
++        if monitor_lock_is_held(&path) {
++            return Err("monitor lock identity is missing or invalid; refusing to signal an unverified process".to_string());
++        }
++        let _ = fs::remove_file(path);
++        return Ok(());
++    };
++
++    if !monitor_identity_matches(&identity) {
++        if monitor_lock_is_held(&path) {
++            return Err(
++                "monitor identity cannot be verified; refusing to signal an unverified process"
++                    .to_string(),
++            );
++        }
++        let _ = fs::remove_file(path);
++        return Ok(());
++    }
++
++    logger::info_key(config, LogKey::NetworkMonitorStopped, &[]);
++    signal_monitor_process_group(runner, identity.pid, SIGTERM);
++    for _ in 0..20 {
++        if !monitor_identity_matches(&identity) {
++            if monitor_lock_is_held(&path) {
++                return Err(
++                    "monitor identity cannot be verified after SIGTERM; refusing SIGKILL"
++                        .to_string(),
++                );
++            }
++            let _ = fs::remove_file(&path);
++            return Ok(());
++        }
++        thread::sleep(Duration::from_millis(100));
++    }
++
++    if !monitor_identity_matches(&identity) {
++        return Err("monitor identity changed before SIGKILL; refusing to signal it".to_string());
++    }
++    signal_monitor_process_group(runner, identity.pid, SIGKILL);
++    for _ in 0..10 {
++        if !monitor_identity_matches(&identity) {
++            if monitor_lock_is_held(&path) {
++                return Err(
++                    "monitor identity cannot be verified after SIGKILL; retaining lock".to_string(),
++                );
++            }
++            let _ = fs::remove_file(&path);
++            return Ok(());
++        }
++        thread::sleep(Duration::from_millis(100));
++    }
++
++    Err("monitor remains alive after SIGKILL; retaining lock".to_string())
++}
++
++fn signal_monitor_process_group(runner: &Runner, pid: u32, sig: i32) {
++    #[cfg(unix)]
++    {
++        if let Ok(pid_num) = i32::try_from(pid) {
++            runner.signal(-pid_num, sig);
++            runner.signal(pid_num, sig);
++        }
++    }
++    #[cfg(not(unix))]
++    {
++        if let Ok(pid_num) = i32::try_from(pid) {
++            runner.signal(pid_num, sig);
++        }
++    }
++}
++
++pub(super) fn spawn_monitor_worker(config: &Config) -> Result<()> {
++    let exe = env::current_exe().unwrap_or_else(|_| config.paths.bin.join("boxctl"));
++    let token = generate_monitor_token()?;
++    let mut command = Command::new(exe);
++    command
++        .arg("--db")
++        .arg(config.paths.db.as_os_str())
++        .arg("monitor")
++        .env(MONITOR_WORKER_ENV, "1")
++        .env(MONITOR_TOKEN_ENV, token)
++        .stdin(Stdio::null())
++        .stdout(Stdio::null())
++        .stderr(Stdio::null());
++
++    #[cfg(unix)]
++    unsafe {
++        command.pre_exec(|| {
++            nix::unistd::setsid()
++                .map(|_| ())
++                .map_err(std::io::Error::from)
++        });
++    }
++
++    command
++        .spawn()
++        .map_err(|err| format!("start network monitor failed: {err}"))?;
++    Ok(())
++}
++
++pub(super) fn handle_network_change(
++    live_config: &Config,
++    runner: &Runner,
++    iface_cache: &mut Option<String>,
++) -> Result<()> {
++    let observation = current_observation_cached(runner, iface_cache);
++    let state_changed = !wifi_connection_state_matches(live_config, &observation);
++
++    if state_changed {
++        // Network observation is now only an event source. It never evaluates
++        // the old Network Match policy or owns the core lifecycle.
++        if crate::service_control::wifi_events_enabled(live_config) {
++            let event = if observation.connected {
++                crate::service_control::ServiceControlEvent::WifiConnected {
++                    ssid: Some(observation.ssid.clone()),
++                    bssid: Some(observation.bssid.clone()),
++                }
++            } else {
++                crate::service_control::ServiceControlEvent::WifiDisconnected
++            };
++            crate::service_control::dispatch_event(live_config, runner, event)?;
++        }
++        save_wifi_state(live_config, &observation)?;
++    }
++
++    if let Err(err) = refresh_local_ip_rules_if_running(live_config, runner) {
++        logger::warn_key(
++            live_config,
++            LogKey::LocalIpLoopUpdateFailed,
++            &[arg("error", err)],
++        );
++    }
++    Ok(())
++}
++
++pub(super) fn load_live_config(config: &Config) -> Config {
++    Config::load(config.paths.clone(), ConfigOverrides::default()).unwrap_or_else(|err| {
++        logger::warn_key(
++            config,
++            LogKey::RuntimeConfigReadFailed,
++            &[arg("error", err)],
++        );
++        config.clone()
++    })
++}
+
 diff --git a/boxctl/src/monitor/policy.rs b/boxctl/src/monitor/policy.rs
 index 0000000..0000000 100644
 --- a/boxctl/src/monitor/policy.rs
