@@ -15,6 +15,33 @@ pub(crate) fn with_operation_lock<T>(
     operation()
 }
 
+/// Apply a Service Control intent under the same operation lock as manual
+/// start/stop/restart commands. Actual process state is checked only after the
+/// lock is acquired, making repeated and concurrent events idempotent.
+pub(crate) fn apply_service_control_intent(
+    config: &Config,
+    runner: &Runner,
+    desired: crate::service_control::DesiredServiceState,
+) -> Result<bool> {
+    with_operation_lock(config, || match desired {
+        crate::service_control::DesiredServiceState::Start => {
+            if service::is_running(config, runner) {
+                return Ok(false);
+            }
+            up_inner(config, runner, false)?;
+            Ok(true)
+        }
+        crate::service_control::DesiredServiceState::Stop => {
+            if !service::is_running(config, runner) {
+                return Ok(false);
+            }
+            down_inner(config, runner, false)?;
+            Ok(true)
+        }
+        crate::service_control::DesiredServiceState::Unchanged => Ok(false),
+    })
+}
+
 pub fn up(config: &Config, runner: &Runner) -> Result<()> {
     with_operation_lock(config, || up_inner(config, runner, true))
 }
