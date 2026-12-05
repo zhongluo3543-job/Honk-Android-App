@@ -130,160 +130,60 @@ pub fn scheduled_event_for_minute(
     } else if start {
         Some((minute_key, ServiceControlEvent::ScheduleStart))
     } else {
-        Some((minute_key, ServiceControlEvent::ScheduleStart)).filter(|_| false)
+        None
     }
 }
 
 fn cron_matches(expression: &str, values: [i32; 5]) -> bool {
     let fields: Vec<&str> = expression.split_whitespace().collect();
+    let minimums = [0, 0, 1, 1, 0];
+    let maximums = [59, 23, 31, 12, 7];
     fields.len() == 5
-        && fields
-            .iter()
-            .zip(values)
-            .enumerate()
-            .all(|(index, (field, value))| {
-                cron_field_matches(field, value, if index == 4 { 7 } else { 0 })
-            })
+        && fields.iter().enumerate().all(|(index, field)| {
+            let value = values[index];
+            cron_field_matches(*field, value, minimums[index], maximums[index])
+                || (index == 4
+                    && value == 0
+                    && cron_field_matches(*field, 7, minimums[index], maximums[index]))
+        })
 }
 
-fn cron_field_matches(field: &str, value: i32, sunday_alias: i32) -> bool {
+fn cron_field_matches(field: &str, value: i32, minimum: i32, maximum: i32) -> bool {
     field.split(',').any(|term| {
         let mut parts = term.split('/');
         let base = parts.next().unwrap_or_default();
-        let step = parts
-            .next()
-            .and_then(|value| value.parse::<i32>().ok())
-            .unwrap_or(1);
-        if step <= 0 || parts.next().is_some() {
+        let step = match parts.next() {
+            Some(value) => match value.parse::<i32>() {
+                Ok(step) if step > 0 => step,
+                _ => return false,
+            },
+            None => 1,
+        };
+        if parts.next().is_some() {
             return false;
         }
+
         let (start, end) = if base == "*" {
-            (0, if sunday_alias == 7 { 7 } else { [59, 23, 31, 12, 7][0] })
+            (minimum, maximum)
         } else if let Some((start, end)) = base.split_once('-') {
             let (Ok(start), Ok(end)) = (start.parse::<i32>(), end.parse::<i32>()) else {
                 return false;
             };
             (start, end)
         } else {
-            let Ok(value) = base.parse::<i32>() else {
+            let Ok(start) = base.parse::<i32>() else {
                 return false;
             };
-            (value, value)
+            (start, if term.contains('/') { maximum } else { start })
         };
-        let matches = value >= start && value <= end && (value - start) % step == 0;
-        matches || (sunday_alias == 7 && value == 0 && start <= 7 && end == 7)
+
+        value >= start
+            && value <= end
+            && start >= minimum
+            && end <= maximum
+            && start <= end
+            && (value - start) % step == 0
     })
-}
-
-/// Load the last atomically-published Service Control policy.
-pub fn load_settings(config: &crate::config::Config) -> crate::Result<ServiceControlSettings> {
-    let path = config.paths.state.join(SETTINGS_FILE);
-    match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice::<ServiceControlSettings>(&bytes)
-            .map(ServiceControlSettings::normalized)
-            .map_err(|err| format!("parse Service Control settings {} failed: {err}", path.display())),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(ServiceControlSettings::default()),
-        Err(err) => Err(format!("read Service Control settings {} failed: {err}", path.display())),
-    }
-}
-
-/// Persist a normalized policy using an atomic rename so event handlers never
-/// observe a partially-written settings document.
-pub fn save_settings(
-    config: &crate::config::Config,
-    settings: &ServiceControlSettings,
-) -> crate::Result<()> {
-    crate::control::with_operation_lock(config, || {
-        let path: PathBuf = config.paths.state.join(SETTINGS_FILE);
-        fs::create_dir_all(&config.paths.state)
-            .map_err(|err| format!("create Service Control state directory failed: {err}"))?;
-        validate_settings(settings)?;
-        let normalized = settings.clone().normalized();
-        let bytes = serde_json::to_vec_pretty(&normalized)
-            .map_err(|err| format!("encode Service Control settings failed: {err}"))?;
-        crate::atomic_file::write_atomic(&path, &bytes, None)
-            .map_err(|err| format!("save Service Control settings {} failed: {err}", path.display()))
-    })
-}
-
-/// Match AsteriskBOX's save-time validation: a disabled master switch
-/// permits an incomplete draft, while enabled sections must be internally valid.
-pub fn validate_settings(settings: &ServiceControlSettings) -> crate::Result<()> {
-    if !settings.enabled {
-        return Ok(());
-    }
-    if settings.schedule.enabled {
-        validate_cron(&settings.schedule.start_cron)
-            .map_err(|reason| format!("invalid schedule start expression: {reason}"))?;
-        validate_cron(&settings.schedule.stop_cron)
-            .map_err(|reason| format!("invalid schedule stop expression: {reason}"))?;
-    }
-    if !settings.wifi.enabled {
-        return Ok(());
-    }
-    for (name, rule) in [
-        ("connectStart", &settings.wifi.connect_start),
-        ("connectStop", &settings.wifi.connect_stop),
-        ("disconnectStart", &settings.wifi.disconnect_start),
-        ("disconnectStop", &settings.wifi.disconnect_stop),
-    ] {
-        if !rule.enabled {
-            continue;
-        }
-        if rule.ssids.len() > MAX_MATCH_ENTRIES || rule.bssids.len() > MAX_MATCH_ENTRIES {
-            return Err(format!("{name} exceeds the {MAX_MATCH_ENTRIES}-entry limit"));
-        }
-        if rule.ssids.iter().any(|ssid| ssid.is_empty() || ssid.len() > 32) {
-            return Err(format!("{name} contains an SSID outside the 1..=32 byte limit"));
-        }
-        if rule.bssids.iter().any(|bssid| normalize_bssid(bssid).is_none()) {
-            return Err(format!("{name} contains an invalid BSSID"));
-        }
-    }
-    Ok(())
-}
-
-fn validate_cron(value: &str) -> std::result::Result<(), &'static str> {
-    let fields: Vec<&str> = value.split_whitespace().collect();
-    if fields.len() != 5 {
-        return Err("expected five cron fields");
-    }
-    let ranges = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)];
-    for (field, (minimum, maximum)) in fields.iter().zip(ranges) {
-        if field.is_empty() {
-            return Err("empty cron field");
-        }
-        for term in field.split(',') {
-            if term.is_empty() {
-                return Err("empty cron list item");
-            }
-            let mut step_parts = term.split('/');
-            let base = step_parts.next().unwrap_or_default();
-            let step = step_parts.next();
-            if step_parts.next().is_some() || base.is_empty() {
-                return Err("invalid step syntax");
-            }
-            if let Some(step) = step {
-                if step.parse::<u32>().ok().filter(|value| *value > 0).is_none() {
-                    return Err("step must be a positive integer");
-                }
-            }
-            if base == "*" {
-                continue;
-            }
-            let mut bounds = base.split('-');
-            let start = bounds.next().unwrap_or_default().parse::<i32>().ok();
-            let end = bounds.next().map(|value| value.parse::<i32>().ok()).unwrap_or(start);
-            if bounds.next().is_some() || start.is_none() || end.is_none() {
-                return Err("invalid range syntax");
-            }
-            let (start, end) = (start.unwrap(), end.unwrap());
-            if start < minimum || start > maximum || end < minimum || end > maximum || start > end {
-                return Err("cron value is out of range");
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Evaluate one Android-originated event and reconcile the real Honk/BoxProxy
