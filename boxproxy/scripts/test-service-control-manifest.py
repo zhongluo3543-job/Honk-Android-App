@@ -19,10 +19,10 @@ def main() -> None:
         root = Path(temp)
         manifest = root / "AndroidManifest.xml"
         manifest.write_text(
-            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.boxproxy.honk">\\n'
-            '    <application android:label="BoxProxy">\\n'
-            '    </application>\\n'
-            '</manifest>\\n',
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.boxproxy.honk">\n'
+            '    <application android:label="BoxProxy">\n'
+            '    </application>\n'
+            '</manifest>\n',
             encoding="utf-8",
         )
 
