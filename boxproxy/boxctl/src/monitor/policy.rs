@@ -1,83 +1,4 @@
 use super::*;
-use crate::control;
-
-pub(super) fn apply_network_control_policy(
-    config: &Config,
-    runner: &Runner,
-    mut observation: WifiObservation,
-) -> Result<NetworkPolicyResult> {
-    if !config.wifi_network_control_enabled {
-        return Ok(NetworkPolicyResult {
-            observation,
-            handled: true,
-        });
-    }
-
-    if observation.connected {
-        refresh_connected_ip(runner, &mut observation);
-        if observation.ip.is_none() {
-            control_log_key(
-                config,
-                LogKey::WifiPending,
-                &[observation_arg(&observation)],
-            );
-            return Ok(NetworkPolicyResult {
-                observation,
-                handled: false,
-            });
-        }
-    }
-
-    let should_enable = should_enable_service(config, &observation);
-    let action = if should_enable {
-        start_service_if_needed(config, runner)
-    } else {
-        stop_service_if_needed(config, runner)
-    };
-
-    match action {
-        Ok(action) => control_log_key(
-            config,
-            LogKey::WifiPolicyApplied,
-            &[
-                observation_arg(&observation),
-                policy_arg(should_enable),
-                action_arg(action),
-            ],
-        ),
-        Err(err) => {
-            control_log_key(
-                config,
-                LogKey::WifiPolicyFailed,
-                &[
-                    observation_arg(&observation),
-                    policy_arg(should_enable),
-                    arg("error", &err),
-                ],
-            );
-            return Err(err);
-        }
-    }
-
-    Ok(NetworkPolicyResult {
-        observation,
-        handled: true,
-    })
-}
-
-pub(super) fn refresh_connected_ip(runner: &Runner, observation: &mut WifiObservation) {
-    if observation.ip.is_some() {
-        return;
-    }
-
-    for attempt in 1..WIFI_IP_RETRIES {
-        thread::sleep(Duration::from_millis(WIFI_IP_RETRY_DELAY_MS));
-        observation.ip = get_wifi_ip(runner, &observation.iface);
-        if observation.ip.is_some() || attempt + 1 >= WIFI_IP_RETRIES {
-            break;
-        }
-    }
-}
 
 pub(super) fn run_ip_monitor_once(config: &Config, runner: &Runner) -> Result<()> {
     let mut socket = open_route_event_socket()?;
@@ -215,76 +136,11 @@ pub(super) fn wait_for_network_event_quiet(rx: &mpsc::Receiver<Result<()>>) -> R
     Ok(())
 }
 
-pub(super) fn start_service_if_needed(config: &Config, runner: &Runner) -> Result<ServiceAction> {
-    if service::is_running(config, runner) {
-        return Ok(ServiceAction::AlreadyRunning);
-    }
-
-    control::up_from_monitor(config, runner)?;
-    Ok(ServiceAction::Started)
-}
-
-pub(super) fn stop_service_if_needed(config: &Config, runner: &Runner) -> Result<ServiceAction> {
-    if !service::is_running(config, runner) {
-        return Ok(ServiceAction::AlreadyStopped);
-    }
-
-    control::down_from_monitor(config, runner)?;
-    Ok(ServiceAction::Stopped)
-}
-
 pub(super) fn refresh_local_ip_rules_if_running(config: &Config, runner: &Runner) -> Result<()> {
-    control::with_operation_lock(config, || {
+    crate::control::with_operation_lock(config, || {
         if !service::is_running(config, runner) {
             return Ok(());
         }
-        rules::refresh_local_ip_rules(config, runner)
+        crate::rules::refresh_local_ip_rules(config, runner)
     })
-}
-
-pub(super) fn should_enable_service(config: &Config, observation: &WifiObservation) -> bool {
-    if !observation.connected {
-        return config.wifi_use_on_disconnect;
-    }
-
-    if !config.wifi_use_on_connect {
-        return false;
-    }
-
-    if !config.wifi_enable_ssid_matching {
-        return true;
-    }
-
-    let matched = if !config.wifi_bssids.is_empty() && observation.bssid != "unknown" {
-        contains_exact(&config.wifi_bssids, &observation.bssid)
-    } else if !config.wifi_ssids.is_empty() {
-        contains_exact(&config.wifi_ssids, &observation.ssid)
-    } else {
-        false
-    };
-
-    if matched {
-        config.wifi_list_mode == "whitelist"
-    } else {
-        config.wifi_list_mode != "whitelist"
-    }
-}
-
-pub(super) fn observation_arg(observation: &WifiObservation) -> logger::LogArg {
-    logger::wifi_observation_arg(
-        "observation",
-        observation.connected,
-        &observation.ssid,
-        &observation.bssid,
-        &observation.iface,
-        observation.ip.as_deref(),
-    )
-}
-
-pub(super) fn policy_arg(enabled: bool) -> logger::LogArg {
-    logger::wifi_policy_arg("policy", enabled)
-}
-
-pub(super) fn action_arg(action: ServiceAction) -> logger::LogArg {
-    logger::wifi_action_arg("action", action.log_id())
 }
