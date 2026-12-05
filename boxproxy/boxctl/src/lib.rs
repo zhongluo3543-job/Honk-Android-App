@@ -14,6 +14,7 @@ pub mod platform;
 pub mod resource;
 pub mod rules;
 pub mod service;
+pub mod service_control;
 
 pub type Result<T> = std::result::Result<T, String>;
 
