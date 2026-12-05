@@ -1110,7 +1110,7 @@ new file mode 100644
 index 0000000..13486cb
 --- /dev/null
 +++ b/boxctl/src/lib.rs
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,74 @@
 +//! BoxProxy v274 pure-Rust runtime controller library & CLI (`boxctl`).
 +
 +pub mod atomic_file;
