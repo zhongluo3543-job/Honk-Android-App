@@ -1334,7 +1334,7 @@ index 0000000..0000000
 +
 +fn normalize_rule(rule: &mut WifiRule) {
 +    rule.ssids = rule.ssids.drain(..)
-+        .filter(|v| !v.is_empty() && v.as_bytes().len() <= 32)
++        .filter(|v| !v.is_empty() && v.len() <= 32)
 +        .collect::<Vec<_>>();
 +    rule.ssids.sort();
 +    rule.ssids.dedup();
@@ -1370,6 +1370,7 @@ index 0000000..0000000
 +}
 +
 +#[cfg(test)]
++#[allow(clippy::field_reassign_with_default)]
 +mod tests {
 +    use super::*;
 +
@@ -1416,7 +1417,6 @@ index 0000000..0000000
 +        assert_eq!(settings.evaluate(&ServiceControlEvent::DeviceUnlocked), DesiredServiceState::Unchanged);
 +    }
 +}
-+
 diff --git a/boxctl/src/logger.rs b/boxctl/src/logger.rs
 index f6e374c..4c9cf26 100644
 --- a/boxctl/src/logger.rs
