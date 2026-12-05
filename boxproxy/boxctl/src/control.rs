@@ -15,15 +15,28 @@ pub(crate) fn with_operation_lock<T>(
     operation()
 }
 
-/// Apply a Service Control intent under the same operation lock as manual
-/// start/stop/restart commands. Actual process state is checked only after the
-/// lock is acquired, making repeated and concurrent events idempotent.
-pub(crate) fn apply_service_control_intent(
+/// Serialize policy loading, event evaluation and lifecycle reconciliation as
+/// one operation. This prevents a stale event decision from being applied
+/// after a newer settings update or another start/stop request.
+pub(crate) fn dispatch_service_control_event(
+    config: &Config,
+    runner: &Runner,
+    event: crate::service_control::ServiceControlEvent,
+) -> Result<crate::service_control::DesiredServiceState> {
+    with_operation_lock(config, || {
+        let settings = crate::service_control::load_settings(config)?;
+        let desired = settings.evaluate(&event);
+        apply_service_control_intent_locked(config, runner, desired)?;
+        Ok(desired)
+    })
+}
+
+fn apply_service_control_intent_locked(
     config: &Config,
     runner: &Runner,
     desired: crate::service_control::DesiredServiceState,
 ) -> Result<bool> {
-    with_operation_lock(config, || match desired {
+    match desired {
         crate::service_control::DesiredServiceState::Start => {
             if service::is_running(config, runner) {
                 return Ok(false);
@@ -39,7 +52,7 @@ pub(crate) fn apply_service_control_intent(
             Ok(true)
         }
         crate::service_control::DesiredServiceState::Unchanged => Ok(false),
-    })
+    }
 }
 
 pub fn up(config: &Config, runner: &Runner) -> Result<()> {
