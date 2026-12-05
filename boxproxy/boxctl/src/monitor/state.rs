@@ -6,10 +6,14 @@ pub(super) fn save_wifi_state(config: &Config, observation: &WifiObservation) ->
         .map_err(|err| format!("save Wi-Fi state {} failed: {err}", path.display()))
 }
 
-pub(super) fn wifi_state_matches(config: &Config, observation: &WifiObservation) -> bool {
+pub(super) fn wifi_connection_state_matches(config: &Config, observation: &WifiObservation) -> bool {
     fs::read_to_string(config.paths.state.join("last_wifi_state"))
         .ok()
-        .map(|value| value.trim() == wifi_state_key(observation))
+        .map(|value| {
+            let previous = value.trim().split("|ip=").next().unwrap_or_default();
+            let current = wifi_state_key(observation).split("|ip=").next().unwrap_or_default().to_owned();
+            previous == current
+        })
         .unwrap_or(false)
 }
 
@@ -23,9 +27,3 @@ pub(super) fn wifi_state_key(observation: &WifiObservation) -> String {
     )
 }
 
-pub(super) fn control_log_key(config: &Config, key: LogKey, args: &[logger::LogArg]) {
-    if !config.wifi_enable_log {
-        return;
-    }
-    logger::net_info_key(config, key, args);
-}
