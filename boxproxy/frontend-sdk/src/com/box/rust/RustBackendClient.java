@@ -720,4 +720,21 @@ public final class RustBackendClient {
             return "{\"ok\":false,\"code\":\"TRANSPORT_ERROR\",\"error\":\"" + e.getMessage() + "\"}";
         }
     }
+    /** Typed endpoint helpers used by the Service Control settings surface. */
+    public static String getServiceControlSettings() {
+        return apiGet("/api/v1/service-control/settings");
+    }
+
+    public static String putServiceControlSettings(String jsonBody) {
+        return apiPut("/api/v1/service-control/settings", jsonBody);
+    }
+
+    public static String getServiceControlStatus() {
+        return apiGet("/api/v1/service-control/status");
+    }
+
+    public static String postServiceControlEvent(String jsonBody) {
+        return apiPost("/api/v1/service-control/event", jsonBody);
+    }
+
 }
