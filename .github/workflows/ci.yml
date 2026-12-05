@@ -3,7 +3,7 @@ name: CI
 on:
   workflow_dispatch:
   push:
-    branches: [clean-rebuild-service-control]
+    branches: [main, clean-rebuild-service-control]
   pull_request:
 
 concurrency:
