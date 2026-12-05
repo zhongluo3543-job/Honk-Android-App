@@ -132,10 +132,11 @@ fn startup_failure_with_rollback(primary: &str, rollback_failures: &[String]) ->
 }
 
 pub fn boot(config: &Config, runner: &Runner) -> Result<()> {
-    if config.wifi_network_control_enabled {
-        monitor::apply_wifi_policy(config, runner)?;
-        monitor::run(config, runner)?;
-        return Ok(());
+    if crate::service_control::is_enabled(config) {
+        // Restore the independent policy supervisor first. It decides whether
+        // a boot-time trigger should start the core; legacy Network Match no
+        // longer owns startup decisions.
+        return monitor::run(config, runner);
     }
 
     with_operation_lock(config, || up_inner(config, runner, true))
