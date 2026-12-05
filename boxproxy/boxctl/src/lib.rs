@@ -70,6 +70,21 @@ pub fn run_args(args: Vec<String>) -> Result<()> {
         cli::Command::MonitorRestart => monitor::restart(&cfg, &runner),
         cli::Command::MonitorStatus => monitor::status(&cfg),
         cli::Command::Wifi(cli::WifiCommand::Apply) => monitor::apply_wifi_policy(&cfg, &runner),
+        cli::Command::ServiceControl(cli::ServiceControlCommand::Apply(path)) => {
+            let bytes = std::fs::read(&path)
+                .map_err(|err| format!("read Service Control settings {} failed: {err}", path.display()))?;
+            let settings = serde_json::from_slice::<service_control::ServiceControlSettings>(&bytes)
+                .map_err(|err| format!("parse Service Control settings {} failed: {err}", path.display()))?;
+            service_control::save_settings(&cfg, &settings)
+        }
+        cli::Command::ServiceControl(cli::ServiceControlCommand::Event(event)) => {
+            let desired = service_control::dispatch_event(&cfg, &runner, event)?;
+            println!("service control intent: {desired:?}");
+            Ok(())
+        }
+        cli::Command::ServiceControl(cli::ServiceControlCommand::Status) => {
+            service_control::status(&cfg, &runner)
+        }
         cli::Command::Clashapi(args) => clashapi_history::handle_cli(&cfg.paths.db, &args),
     }
 }
