@@ -328,9 +328,6 @@ pub(super) fn normalize_bssid(raw: String) -> String {
         .to_lowercase()
 }
 
-pub(super) fn contains_exact(values: &[String], needle: &str) -> bool {
-    values.iter().any(|value| value == needle)
-}
 
 pub(super) fn option_empty_or(value: Option<&str>, predicate: impl FnOnce(&str) -> bool) -> bool {
     match value {
