@@ -34,11 +34,11 @@ pub(super) fn monitor_worker(config: &Config, runner: &Runner) -> Result<()> {
 }
 
 pub(super) fn monitor_required(config: &Config, runner: &Runner) -> bool {
-    if config.wifi_network_control_enabled {
-        return true;
-    }
-
-    service::is_running(config, runner) && config.network_mode != crate::config::NetworkMode::Tun
+    // The monitor is the independent Service Control supervisor. It must not
+    // exit merely because the proxy core is stopped.
+    crate::service_control::is_enabled(config)
+        || (service::is_running(config, runner)
+            && config.network_mode != crate::config::NetworkMode::Tun)
 }
 
 pub(super) fn monitor_worker_running(config: &Config) -> bool {
@@ -164,13 +164,23 @@ pub(super) fn handle_network_change(
     iface_cache: &mut Option<String>,
 ) -> Result<()> {
     let observation = current_observation_cached(runner, iface_cache);
-    let state_changed = !wifi_state_matches(live_config, &observation);
+    let state_changed = !wifi_connection_state_matches(live_config, &observation);
 
     if state_changed {
-        let result = apply_network_control_policy(live_config, runner, observation)?;
-        if result.handled {
-            save_wifi_state(live_config, &result.observation)?;
+        // Network observation is now only an event source. It never evaluates
+        // the old Network Match policy or owns the core lifecycle.
+        if crate::service_control::wifi_events_enabled(live_config) {
+            let event = if observation.connected {
+                crate::service_control::ServiceControlEvent::WifiConnected {
+                    ssid: Some(observation.ssid.clone()),
+                    bssid: Some(observation.bssid.clone()),
+                }
+            } else {
+                crate::service_control::ServiceControlEvent::WifiDisconnected
+            };
+            crate::service_control::dispatch_event(live_config, runner, event)?;
         }
+        save_wifi_state(live_config, &observation)?;
     }
 
     if let Err(err) = refresh_local_ip_rules_if_running(live_config, runner) {
