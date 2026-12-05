@@ -141,7 +141,7 @@ fn keyguard_intent(settings: &KeyguardSettings, enabled: bool, locked: bool) -> 
 
 fn normalize_rule(rule: &mut WifiRule) {
     rule.ssids = rule.ssids.drain(..)
-        .filter(|v| !v.is_empty() && v.as_bytes().len() <= 32)
+        .filter(|v| !v.is_empty() && v.len() <= 32)
         .collect::<Vec<_>>();
     rule.ssids.sort();
     rule.ssids.dedup();
@@ -177,6 +177,7 @@ fn rule_matches(rule: &WifiRule, ssid: Option<&str>, bssid: Option<&str>) -> boo
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
 
