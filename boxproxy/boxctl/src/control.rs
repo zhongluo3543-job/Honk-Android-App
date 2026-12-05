@@ -59,10 +59,6 @@ pub fn up(config: &Config, runner: &Runner) -> Result<()> {
     with_operation_lock(config, || up_inner(config, runner, true))
 }
 
-pub(crate) fn up_from_monitor(config: &Config, runner: &Runner) -> Result<()> {
-    with_operation_lock(config, || up_inner(config, runner, false))
-}
-
 fn up_inner(config: &Config, runner: &Runner, manage_monitor: bool) -> Result<()> {
     logger::info_key(config, LogKey::StartupBegin, &logger::startup_args(config));
     if let Err(err) = core_config::sync(config) {
@@ -146,10 +142,6 @@ pub fn boot(config: &Config, runner: &Runner) -> Result<()> {
 
 pub fn down(config: &Config, runner: &Runner) -> Result<()> {
     with_operation_lock(config, || down_inner(config, runner, true))
-}
-
-pub(crate) fn down_from_monitor(config: &Config, runner: &Runner) -> Result<()> {
-    with_operation_lock(config, || down_inner(config, runner, false))
 }
 
 fn down_inner(config: &Config, runner: &Runner, manage_monitor: bool) -> Result<()> {
