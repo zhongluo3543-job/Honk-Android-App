@@ -14,16 +14,12 @@ pub(super) fn monitor_worker(config: &Config, runner: &Runner) -> Result<()> {
     }
 
     let stop_scheduler = Arc::new(AtomicBool::new(false));
-    let scheduler_handle = if crate::service_control::is_enabled(config) {
-        let scheduler_config = config.clone();
-        let scheduler_runner = runner.clone();
-        let scheduler_stop = Arc::clone(&stop_scheduler);
-        Some(thread::spawn(move || {
-            run_schedule_supervisor(scheduler_config, scheduler_runner, scheduler_stop)
-        }))
-    } else {
-        None
-    };
+    let scheduler_config = config.clone();
+    let scheduler_runner = runner.clone();
+    let scheduler_stop = Arc::clone(&stop_scheduler);
+    let scheduler_handle = thread::spawn(move || {
+        run_schedule_supervisor(scheduler_config, scheduler_runner, scheduler_stop)
+    });
 
     loop {
         match run_ip_monitor_once(config, runner) {
@@ -45,26 +41,26 @@ pub(super) fn monitor_worker(config: &Config, runner: &Runner) -> Result<()> {
     }
 
     stop_scheduler.store(true, Ordering::Release);
-    if let Some(handle) = scheduler_handle {
-        let _ = handle.join();
-    }
+    let _ = scheduler_handle.join();
     Ok(())
 }
 
 fn run_schedule_supervisor(config: Config, runner: Runner, stop: Arc<AtomicBool>) {
     let mut last_schedule_minute = None;
-    while !stop.load(Ordering::Acquire) && crate::service_control::is_enabled(&config) {
-        if let Some((minute, event)) =
-            crate::service_control::scheduled_event_for_minute(&config)
-        {
-            if last_schedule_minute != Some(minute) {
-                match crate::service_control::dispatch_event(&config, &runner, event) {
-                    Ok(_) => last_schedule_minute = Some(minute),
-                    Err(err) => logger::warn_key(
-                        &config,
-                        LogKey::NetworkRecalcFailed,
-                        &[arg("error", err)],
-                    ),
+    while !stop.load(Ordering::Acquire) {
+        if crate::service_control::is_enabled(&config) {
+            if let Some((minute, event)) =
+                crate::service_control::scheduled_event_for_minute(&config)
+            {
+                if last_schedule_minute != Some(minute) {
+                    match crate::service_control::dispatch_event(&config, &runner, event) {
+                        Ok(_) => last_schedule_minute = Some(minute),
+                        Err(err) => logger::warn_key(
+                            &config,
+                            LogKey::NetworkRecalcFailed,
+                            &[arg("error", err)],
+                        ),
+                    }
                 }
             }
         }
