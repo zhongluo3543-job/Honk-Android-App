@@ -546,60 +546,1337 @@ index 0000000..0b753b4
 +    }
 +}
 diff --git a/boxctl/src/cli.rs b/boxctl/src/cli.rs
-index a1be89c..aa53780 100644
+index 0000000..0000000 100644
 --- a/boxctl/src/cli.rs
 +++ b/boxctl/src/cli.rs
-@@ -18,7 +18,10 @@ pub(crate) enum Command {
-     Cnip(CnipCommand),
-     Monitor,
-     MonitorStop,
+@@ -1,631 +1,696 @@
+-use crate::config::ConfigOverrides;
+-use crate::Result;
+-use clap::{Args, Parser, Subcommand, ValueEnum};
+-use std::path::PathBuf;
+-use std::process;
+-
+-#[derive(Debug)]
+-pub(crate) enum Command {
+-    Up,
+-    Boot,
+-    Down,
+-    Restart,
+-    Status,
+-    Service(ServiceCommand),
+-    Mode(ModeCommand),
+-    Config(ConfigCommand),
+-    Resource(ResourceCommand),
+-    Cnip(CnipCommand),
+-    Monitor,
+-    MonitorStop,
+-    MonitorRestart,
+-    MonitorStatus,
+-    Wifi(WifiCommand),
+-    Clashapi(Vec<String>),
+-}
+-
+-#[derive(Debug)]
+-pub(crate) enum ServiceCommand {
+-    Start,
+-    Stop,
+-    Restart,
+-    Status,
+-}
+-
+-#[derive(Debug)]
+-pub(crate) enum ModeCommand {
+-    Apply,
+-    Clear,
+-    Renew,
+-}
+-
+-#[derive(Debug)]
+-pub(crate) enum ConfigCommand {
+-    Sync,
+-}
+-
+-#[derive(Debug)]
+-pub(crate) enum ResourceCommand {
+-    Apply,
+-}
+-
+-#[derive(Debug)]
+-pub(crate) enum CnipCommand {
+-    Reload,
+-}
+-
+-#[derive(Debug)]
+-pub(crate) enum WifiCommand {
+-    Apply,
+-}
+-
+-#[derive(Debug)]
+-pub(crate) struct Cli {
+-    pub(crate) home: Option<String>,
+-    pub(crate) dry_run: bool,
+-    pub(crate) verbose: bool,
+-    pub(crate) overrides: ConfigOverrides,
+-    pub(crate) command: Command,
+-}
+-
+-#[derive(Debug, Parser)]
+-#[command(
+-    name = "boxctl",
+-    about = "Control BoxProxy runtime service and routing rules",
+-    disable_version_flag = true,
+-    arg_required_else_help = true,
+-    subcommand_required = true
+-)]
+-struct RawCli {
+-    #[command(flatten)]
+-    options: RawOptions,
+-
+-    #[command(subcommand)]
+-    command: RawCommand,
+-}
+-
+-#[derive(Debug, Args)]
+-struct RawOptions {
+-    #[arg(long, value_name = "PATH", help = "Box work directory")]
+-    home: Option<String>,
+-
+-    #[arg(long, help = "Preview commands only")]
+-    dry_run: bool,
+-
+-    #[arg(short, long, help = "Print commands before running them")]
+-    verbose: bool,
+-
+-    #[arg(
+-        long = "db",
+-        alias = "db-path",
+-        value_name = "PATH",
+-        help = "Runtime database path"
+-    )]
+-    db_path: Option<PathBuf>,
+-
+-    #[arg(long = "core", alias = "bin", value_name = "NAME", help = "Core name")]
+-    bin_name: Option<String>,
+-
+-    #[arg(long, value_name = "PATH", help = "Core binary path")]
+-    bin_path: Option<PathBuf>,
+-
+-    #[arg(
+-        long = "config",
+-        alias = "config-path",
+-        value_name = "PATH",
+-        help = "Core config file"
+-    )]
+-    config_path: Option<PathBuf>,
+-
+-    #[arg(long, value_enum, value_name = "MODE", help = "Network mode")]
+-    mode: Option<NetworkMode>,
+-
+-    #[arg(long, value_name = "MODE", help = "Proxy handling mode")]
+-    proxy_mode: Option<String>,
+-
+-    #[arg(long, value_name = "PORT", help = "TPROXY port")]
+-    tproxy_port: Option<String>,
+-
+-    #[arg(long, value_name = "PORT", help = "REDIRECT port")]
+-    redir_port: Option<String>,
+-
+-    #[arg(long, value_name = "NAME", help = "TUN device name")]
+-    tun_device: Option<String>,
+-
+-    #[arg(long, value_name = "MODE", help = "DNS hijack mode")]
+-    dns_mode: Option<String>,
+-
+-    #[arg(long, value_name = "PORT", help = "Mihomo DNS forward port")]
+-    dns_port: Option<String>,
+-
+-    #[arg(long, value_name = "MODE", help = "Mihomo DNS forward mode")]
+-    dns_forward: Option<String>,
+-
+-    #[arg(long, conflicts_with = "no_ipv6", help = "Enable IPv6 proxying")]
+-    ipv6: bool,
+-
+-    #[arg(long, conflicts_with = "ipv6", help = "Bypass IPv6 traffic")]
+-    no_ipv6: bool,
+-
+-    #[arg(long, value_enum, value_name = "MODE", help = "IPv6 mode")]
+-    ipv6_mode: Option<Ipv6Mode>,
+-
+-    #[arg(long, conflicts_with = "no_tcp", help = "Enable TCP proxying")]
+-    tcp: bool,
+-
+-    #[arg(long, conflicts_with = "tcp", help = "Disable TCP proxying")]
+-    no_tcp: bool,
+-
+-    #[arg(long, conflicts_with = "no_udp", help = "Enable UDP proxying")]
+-    udp: bool,
+-
+-    #[arg(long, conflicts_with = "udp", help = "Disable UDP proxying")]
+-    no_udp: bool,
+-
+-    #[arg(long, conflicts_with = "no_dns_tcp", help = "Enable TCP DNS hijacking")]
+-    dns_tcp: bool,
+-
+-    #[arg(long, conflicts_with = "dns_tcp", help = "Disable TCP DNS hijacking")]
+-    no_dns_tcp: bool,
+-
+-    #[arg(long, conflicts_with = "no_dns_udp", help = "Enable UDP DNS hijacking")]
+-    dns_udp: bool,
+-
+-    #[arg(long, conflicts_with = "dns_udp", help = "Disable UDP DNS hijacking")]
+-    no_dns_udp: bool,
+-
+-    #[arg(long, conflicts_with = "no_quic", help = "Enable QUIC")]
+-    quic: bool,
+-
+-    #[arg(long, conflicts_with = "quic", help = "Disable QUIC")]
+-    no_quic: bool,
+-
+-    #[arg(long, conflicts_with = "no_memcg", help = "Enable memory limit")]
+-    memcg: bool,
+-
+-    #[arg(long, conflicts_with = "memcg", help = "Disable memory limit")]
+-    no_memcg: bool,
+-
+-    #[arg(long, value_name = "LIMIT", help = "Memory limit, for example 100M")]
+-    memcg_limit: Option<String>,
+-
+-    #[arg(
+-        long = "taskset",
+-        conflicts_with = "no_taskset",
+-        help = "Enable CPU assignment with taskset"
+-    )]
+-    taskset: bool,
+-
+-    #[arg(
+-        long = "no-taskset",
+-        conflicts_with = "taskset",
+-        help = "Disable CPU assignment"
+-    )]
+-    no_taskset: bool,
+-
+-    #[arg(long, value_name = "LIST", help = "Allowed CPU cores, for example 0-7")]
+-    allow_cpu: Option<String>,
+-
+-    #[arg(long, conflicts_with = "no_blkio", help = "Enable disk I/O weight")]
+-    blkio: bool,
+-
+-    #[arg(long, conflicts_with = "blkio", help = "Disable disk I/O weight")]
+-    no_blkio: bool,
+-
+-    #[arg(
+-        long = "io-weight",
+-        alias = "weight",
+-        value_name = "VALUE",
+-        help = "Disk I/O weight"
+-    )]
+-    weight: Option<String>,
+-
+-    #[arg(long, conflicts_with = "no_bypass_cn", help = "Enable CNIP bypass")]
+-    bypass_cn: bool,
+-
+-    #[arg(
+-        long,
+-        conflicts_with_all = ["bypass_cn", "bypass_cn_v4", "bypass_cn_v6"],
+-        help = "Disable CNIP bypass"
+-    )]
+-    no_bypass_cn: bool,
+-
+-    #[arg(
+-        long,
+-        conflicts_with = "no_bypass_cn",
+-        help = "Enable IPv4 CNIP bypass"
+-    )]
+-    bypass_cn_v4: bool,
+-
+-    #[arg(
+-        long,
+-        conflicts_with = "no_bypass_cn",
+-        help = "Enable IPv6 CNIP bypass"
+-    )]
+-    bypass_cn_v6: bool,
+-
+-    #[arg(long, value_name = "PATH", help = "IPv4 CNIP CIDR file")]
+-    cn_ip_file: Option<PathBuf>,
+-
+-    #[arg(long, value_name = "PATH", help = "IPv6 CNIP CIDR file")]
+-    cn_ipv6_file: Option<PathBuf>,
+-
+-    #[arg(long, value_name = "CIDR", help = "Fake-IP IPv4 range")]
+-    fake_ip_range: Option<String>,
+-
+-    #[arg(long, value_name = "CIDR", help = "Fake-IP IPv6 range")]
+-    fake_ip6_range: Option<String>,
+-}
+-
+-#[derive(Clone, Copy, Debug, ValueEnum)]
+-#[value(rename_all = "kebab-case")]
+-enum NetworkMode {
+-    Tun,
+-    Tproxy,
+-    Ebpf,
+-    Redirect,
+-    Mixed,
+-    Enhance,
+-}
+-
+-impl NetworkMode {
+-    fn as_str(self) -> &'static str {
+-        match self {
+-            Self::Tun => "tun",
+-            Self::Tproxy => "tproxy",
+-            Self::Ebpf => "ebpf",
+-            Self::Redirect => "redirect",
+-            Self::Mixed => "mixed",
+-            Self::Enhance => "enhance",
+-        }
+-    }
+-}
+-
+-#[derive(Clone, Copy, Debug, ValueEnum)]
+-#[value(rename_all = "kebab-case")]
+-enum Ipv6Mode {
+-    #[value(alias = "enabled", alias = "true", alias = "1")]
+-    Enable,
+-    #[value(alias = "bypassed", alias = "false", alias = "0")]
+-    Bypass,
+-    #[value(alias = "disabled", alias = "system_disable", alias = "off")]
+-    Disable,
+-}
+-
+-impl Ipv6Mode {
+-    fn as_str(self) -> &'static str {
+-        match self {
+-            Self::Enable => "enable",
+-            Self::Bypass => "bypass",
+-            Self::Disable => "disable",
+-        }
+-    }
+-}
+-
+-#[derive(Debug, Subcommand)]
+-#[command(rename_all = "kebab-case")]
+-enum RawCommand {
+-    Up {
+-        #[arg(value_enum, value_name = "MODE")]
+-        run_mode: Option<NetworkMode>,
+-    },
+-    Boot,
+-    Down,
+-    Restart {
+-        #[arg(value_enum, value_name = "MODE")]
+-        run_mode: Option<NetworkMode>,
+-    },
+-    Status,
+-    Service {
+-        #[command(subcommand)]
+-        command: RawServiceCommand,
+-    },
+-    Mode {
+-        #[command(subcommand)]
+-        command: RawModeCommand,
+-    },
+-    Config {
+-        #[command(subcommand)]
+-        command: RawConfigCommand,
+-    },
+-    Resource {
+-        #[command(subcommand)]
+-        command: RawResourceCommand,
+-    },
+-    Cnip {
+-        #[command(subcommand)]
+-        command: RawCnipCommand,
+-    },
+-    Monitor {
+-        #[command(subcommand)]
+-        command: Option<RawMonitorCommand>,
+-    },
+-    #[command(alias = "wifi")]
+-    NetworkMatch {
+-        #[command(subcommand)]
+-        command: RawWifiCommand,
+-    },
+-    Clashapi {
+-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+-        args: Vec<String>,
+-    },
+-}
+-
+-#[derive(Debug, Subcommand)]
+-#[command(rename_all = "kebab-case")]
+-enum RawServiceCommand {
+-    Start,
+-    Stop,
+-    Restart,
+-    Status,
+-}
+-
+-#[derive(Debug, Subcommand)]
+-#[command(rename_all = "kebab-case")]
+-enum RawModeCommand {
+-    Apply {
+-        #[arg(value_enum, value_name = "MODE")]
+-        run_mode: Option<NetworkMode>,
+-    },
+-    Clear,
+-    Renew {
+-        #[arg(value_enum, value_name = "MODE")]
+-        run_mode: Option<NetworkMode>,
+-    },
+-}
+-
+-#[derive(Debug, Subcommand)]
+-#[command(rename_all = "kebab-case")]
+-enum RawConfigCommand {
+-    Sync,
+-}
+-
+-#[derive(Debug, Subcommand)]
+-#[command(rename_all = "kebab-case")]
+-enum RawResourceCommand {
+-    Apply,
+-}
+-
+-#[derive(Debug, Subcommand)]
+-#[command(rename_all = "kebab-case")]
+-enum RawCnipCommand {
+-    Reload,
+-}
+-
+-#[derive(Debug, Subcommand)]
+-#[command(rename_all = "kebab-case")]
+-enum RawMonitorCommand {
+-    Stop,
+-    Restart,
+-    Status,
+-}
+-
+-#[derive(Debug, Subcommand)]
+-#[command(rename_all = "kebab-case")]
+-enum RawWifiCommand {
+-    Apply,
+-}
+-
+-pub(crate) fn parse_args(args: Vec<String>) -> Result<Cli> {
+-    let raw = match RawCli::try_parse_from(std::iter::once("boxctl".to_string()).chain(args)) {
+-        Ok(raw) => raw,
+-        Err(error) => match error.kind() {
+-            clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion => {
+-                let _ = error.print();
+-                process::exit(0);
+-            }
+-            _ => return Err(error.to_string()),
+-        },
+-    };
+-
+-    raw.into_cli()
+-}
+-
+-impl RawCli {
+-    fn into_cli(self) -> Result<Cli> {
+-        let mut overrides = self.options.to_overrides();
+-        let command = self.command.into_command(&mut overrides)?;
+-        Ok(Cli {
+-            home: self.options.home,
+-            dry_run: self.options.dry_run,
+-            verbose: self.options.verbose,
+-            overrides,
+-            command,
+-        })
+-    }
+-}
+-
+-impl RawOptions {
+-    fn to_overrides(&self) -> ConfigOverrides {
+-        let mut bypass_cn_ip = None;
+-        let mut bypass_cn_ip_v4 = None;
+-        let mut bypass_cn_ip_v6 = None;
+-        if self.bypass_cn {
+-            bypass_cn_ip = Some(true);
+-            bypass_cn_ip_v4 = Some(true);
+-            bypass_cn_ip_v6 = Some(true);
+-        }
+-        if self.no_bypass_cn {
+-            bypass_cn_ip = Some(false);
+-            bypass_cn_ip_v4 = Some(false);
+-            bypass_cn_ip_v6 = Some(false);
+-        }
+-        if self.bypass_cn_v4 {
+-            bypass_cn_ip = Some(true);
+-            bypass_cn_ip_v4 = Some(true);
+-        }
+-        if self.bypass_cn_v6 {
+-            bypass_cn_ip = Some(true);
+-            bypass_cn_ip_v6 = Some(true);
+-        }
+-
+-        let mut overrides = ConfigOverrides {
+-            db_path: self.db_path.clone(),
+-            bin_name: self.bin_name.clone(),
+-            bin_path: self.bin_path.clone(),
+-            config_path: self.config_path.clone(),
+-            network_mode: self.mode.map(|mode| mode.as_str().to_string()),
+-            proxy_mode: self.proxy_mode.clone(),
+-            tproxy_port: self.tproxy_port.clone(),
+-            redir_port: self.redir_port.clone(),
+-            tun_device: self.tun_device.clone(),
+-            dns_hijack_mode: self.dns_mode.clone(),
+-            mihomo_dns_port: self.dns_port.clone(),
+-            mihomo_dns_forward: self.dns_forward.clone(),
+-            ipv6_mode: self.ipv6_mode.map(|mode| mode.as_str().to_string()),
+-            memcg_limit: self.memcg_limit.clone(),
+-            allow_cpu: self.allow_cpu.clone(),
+-            weight: self.weight.clone(),
+-            bypass_cn_ip,
+-            bypass_cn_ip_v4,
+-            bypass_cn_ip_v6,
+-            cn_ip_file: self.cn_ip_file.clone(),
+-            cn_ipv6_file: self.cn_ipv6_file.clone(),
+-            fake_ip_range: self.fake_ip_range.clone(),
+-            fake_ip6_range: self.fake_ip6_range.clone(),
+-            ..ConfigOverrides::default()
+-        };
+-        set_flag(&mut overrides.ipv6_mode, self.ipv6, "enable");
+-        set_flag(&mut overrides.ipv6_mode, self.no_ipv6, "bypass");
+-        set_bool(&mut overrides.proxy_tcp, self.tcp, true);
+-        set_bool(&mut overrides.proxy_tcp, self.no_tcp, false);
+-        set_bool(&mut overrides.proxy_udp, self.udp, true);
+-        set_bool(&mut overrides.proxy_udp, self.no_udp, false);
+-        set_bool(&mut overrides.dns_hijack_tcp, self.dns_tcp, true);
+-        set_bool(&mut overrides.dns_hijack_tcp, self.no_dns_tcp, false);
+-        set_bool(&mut overrides.dns_hijack_udp, self.dns_udp, true);
+-        set_bool(&mut overrides.dns_hijack_udp, self.no_dns_udp, false);
+-        set_flag(&mut overrides.quic, self.quic, "enable");
+-        set_flag(&mut overrides.quic, self.no_quic, "disable");
+-        set_bool(&mut overrides.cgroup_memcg, self.memcg, true);
+-        set_bool(&mut overrides.cgroup_memcg, self.no_memcg, false);
+-        set_bool(&mut overrides.taskset_cpu, self.taskset, true);
+-        set_bool(&mut overrides.taskset_cpu, self.no_taskset, false);
+-        set_bool(&mut overrides.cgroup_blkio, self.blkio, true);
+-        set_bool(&mut overrides.cgroup_blkio, self.no_blkio, false);
+-        overrides
+-    }
+-}
+-
+-impl RawCommand {
+-    fn into_command(self, overrides: &mut ConfigOverrides) -> Result<Command> {
+-        Ok(match self {
+-            Self::Up { run_mode } => {
+-                set_mode_override(overrides, run_mode)?;
+-                Command::Up
+-            }
+-            Self::Boot => Command::Boot,
+-            Self::Down => Command::Down,
+-            Self::Restart { run_mode } => {
+-                set_mode_override(overrides, run_mode)?;
+-                Command::Restart
+-            }
+-            Self::Status => Command::Status,
+-            Self::Service { command } => Command::Service(command.into()),
+-            Self::Mode { command } => command.into_command(overrides)?,
+-            Self::Config { command } => Command::Config(command.into()),
+-            Self::Resource { command } => Command::Resource(command.into()),
+-            Self::Cnip { command } => Command::Cnip(command.into()),
+-            Self::Monitor { command } => match command {
+-                Some(RawMonitorCommand::Stop) => Command::MonitorStop,
+-                Some(RawMonitorCommand::Restart) => Command::MonitorRestart,
+-                Some(RawMonitorCommand::Status) => Command::MonitorStatus,
+-                None => Command::Monitor,
+-            },
+-            Self::NetworkMatch { command } => Command::Wifi(command.into()),
+-            Self::Clashapi { args } => Command::Clashapi(args),
+-        })
+-    }
+-}
+-
+-impl RawModeCommand {
+-    fn into_command(self, overrides: &mut ConfigOverrides) -> Result<Command> {
+-        Ok(match self {
+-            Self::Apply { run_mode } => {
+-                set_mode_override(overrides, run_mode)?;
+-                Command::Mode(ModeCommand::Apply)
+-            }
+-            Self::Clear => Command::Mode(ModeCommand::Clear),
+-            Self::Renew { run_mode } => {
+-                set_mode_override(overrides, run_mode)?;
+-                Command::Mode(ModeCommand::Renew)
+-            }
+-        })
+-    }
+-}
+-
+-impl From<RawServiceCommand> for ServiceCommand {
+-    fn from(value: RawServiceCommand) -> Self {
+-        match value {
+-            RawServiceCommand::Start => Self::Start,
+-            RawServiceCommand::Stop => Self::Stop,
+-            RawServiceCommand::Restart => Self::Restart,
+-            RawServiceCommand::Status => Self::Status,
+-        }
+-    }
+-}
+-
+-impl From<RawConfigCommand> for ConfigCommand {
+-    fn from(value: RawConfigCommand) -> Self {
+-        match value {
+-            RawConfigCommand::Sync => Self::Sync,
+-        }
+-    }
+-}
+-
+-impl From<RawResourceCommand> for ResourceCommand {
+-    fn from(value: RawResourceCommand) -> Self {
+-        match value {
+-            RawResourceCommand::Apply => Self::Apply,
+-        }
+-    }
+-}
+-
+-impl From<RawCnipCommand> for CnipCommand {
+-    fn from(value: RawCnipCommand) -> Self {
+-        match value {
+-            RawCnipCommand::Reload => Self::Reload,
+-        }
+-    }
+-}
+-
+-impl From<RawWifiCommand> for WifiCommand {
+-    fn from(value: RawWifiCommand) -> Self {
+-        match value {
+-            RawWifiCommand::Apply => Self::Apply,
+-        }
+-    }
+-}
+-
+-fn set_mode_override(overrides: &mut ConfigOverrides, mode: Option<NetworkMode>) -> Result<()> {
+-    let Some(mode) = mode else {
+-        return Ok(());
+-    };
+-    let mode = mode.as_str().to_string();
+-    if let Some(current) = &overrides.network_mode {
+-        if current != &mode {
+-            return Err(format!(
+-                "network mode specified twice: {current} and {mode}"
+-            ));
+-        }
+-    }
+-    overrides.network_mode = Some(mode);
+-    Ok(())
+-}
+-
+-fn set_bool(target: &mut Option<bool>, enabled: bool, value: bool) {
+-    if enabled {
+-        *target = Some(value);
+-    }
+-}
+-
+-fn set_flag(target: &mut Option<String>, enabled: bool, value: &str) {
+-    if enabled {
+-        *target = Some(value.to_string());
+-    }
+-}
+-
+-pub(crate) fn print_version() {
+-    let build_time = option_env!("BOXCTL_BUILD_TIME").unwrap_or("unknown");
+-    println!("boxctl {} ({build_time})", env!("CARGO_PKG_VERSION"));
+-}
++use crate::config::ConfigOverrides;
++use crate::Result;
++use clap::{Args, Parser, Subcommand, ValueEnum};
++use std::path::PathBuf;
++use std::process;
++
++#[derive(Debug)]
++pub(crate) enum Command {
++    Up,
++    Boot,
++    Down,
++    Restart,
++    Status,
++    Service(ServiceCommand),
++    Mode(ModeCommand),
++    Config(ConfigCommand),
++    Resource(ResourceCommand),
++    Cnip(CnipCommand),
++    Monitor,
++    MonitorStop,
 +    MonitorRestart,
 +    MonitorStatus,
-     Wifi(WifiCommand),
++    Wifi(WifiCommand),
++    ServiceControl(ServiceControlCommand),
 +    Clashapi(Vec<String>),
- }
- 
- #[derive(Debug)]
-@@ -337,10 +340,15 @@ enum RawCommand {
-         #[command(subcommand)]
-         command: Option<RawMonitorCommand>,
-     },
--    Wifi {
++}
++
++#[derive(Debug)]
++pub(crate) enum ServiceCommand {
++    Start,
++    Stop,
++    Restart,
++    Status,
++}
++
++#[derive(Debug)]
++pub(crate) enum ModeCommand {
++    Apply,
++    Clear,
++    Renew,
++}
++
++#[derive(Debug)]
++pub(crate) enum ConfigCommand {
++    Sync,
++}
++
++#[derive(Debug)]
++pub(crate) enum ResourceCommand {
++    Apply,
++}
++
++#[derive(Debug)]
++pub(crate) enum CnipCommand {
++    Reload,
++}
++
++#[derive(Debug)]
++pub(crate) enum WifiCommand {
++    Apply,
++}
++
++#[derive(Debug)]
++pub(crate) enum ServiceControlCommand {
++    Apply(PathBuf),
++    Event(crate::service_control::ServiceControlEvent),
++    Status,
++}
++
++#[derive(Debug)]
++pub(crate) struct Cli {
++    pub(crate) home: Option<String>,
++    pub(crate) dry_run: bool,
++    pub(crate) verbose: bool,
++    pub(crate) overrides: ConfigOverrides,
++    pub(crate) command: Command,
++}
++
++#[derive(Debug, Parser)]
++#[command(
++    name = "boxctl",
++    about = "Control BoxProxy runtime service and routing rules",
++    disable_version_flag = true,
++    arg_required_else_help = true,
++    subcommand_required = true
++)]
++struct RawCli {
++    #[command(flatten)]
++    options: RawOptions,
++
++    #[command(subcommand)]
++    command: RawCommand,
++}
++
++#[derive(Debug, Args)]
++struct RawOptions {
++    #[arg(long, value_name = "PATH", help = "Box work directory")]
++    home: Option<String>,
++
++    #[arg(long, help = "Preview commands only")]
++    dry_run: bool,
++
++    #[arg(short, long, help = "Print commands before running them")]
++    verbose: bool,
++
++    #[arg(
++        long = "db",
++        alias = "db-path",
++        value_name = "PATH",
++        help = "Runtime database path"
++    )]
++    db_path: Option<PathBuf>,
++
++    #[arg(long = "core", alias = "bin", value_name = "NAME", help = "Core name")]
++    bin_name: Option<String>,
++
++    #[arg(long, value_name = "PATH", help = "Core binary path")]
++    bin_path: Option<PathBuf>,
++
++    #[arg(
++        long = "config",
++        alias = "config-path",
++        value_name = "PATH",
++        help = "Core config file"
++    )]
++    config_path: Option<PathBuf>,
++
++    #[arg(long, value_enum, value_name = "MODE", help = "Network mode")]
++    mode: Option<NetworkMode>,
++
++    #[arg(long, value_name = "MODE", help = "Proxy handling mode")]
++    proxy_mode: Option<String>,
++
++    #[arg(long, value_name = "PORT", help = "TPROXY port")]
++    tproxy_port: Option<String>,
++
++    #[arg(long, value_name = "PORT", help = "REDIRECT port")]
++    redir_port: Option<String>,
++
++    #[arg(long, value_name = "NAME", help = "TUN device name")]
++    tun_device: Option<String>,
++
++    #[arg(long, value_name = "MODE", help = "DNS hijack mode")]
++    dns_mode: Option<String>,
++
++    #[arg(long, value_name = "PORT", help = "Mihomo DNS forward port")]
++    dns_port: Option<String>,
++
++    #[arg(long, value_name = "MODE", help = "Mihomo DNS forward mode")]
++    dns_forward: Option<String>,
++
++    #[arg(long, conflicts_with = "no_ipv6", help = "Enable IPv6 proxying")]
++    ipv6: bool,
++
++    #[arg(long, conflicts_with = "ipv6", help = "Bypass IPv6 traffic")]
++    no_ipv6: bool,
++
++    #[arg(long, value_enum, value_name = "MODE", help = "IPv6 mode")]
++    ipv6_mode: Option<Ipv6Mode>,
++
++    #[arg(long, conflicts_with = "no_tcp", help = "Enable TCP proxying")]
++    tcp: bool,
++
++    #[arg(long, conflicts_with = "tcp", help = "Disable TCP proxying")]
++    no_tcp: bool,
++
++    #[arg(long, conflicts_with = "no_udp", help = "Enable UDP proxying")]
++    udp: bool,
++
++    #[arg(long, conflicts_with = "udp", help = "Disable UDP proxying")]
++    no_udp: bool,
++
++    #[arg(long, conflicts_with = "no_dns_tcp", help = "Enable TCP DNS hijacking")]
++    dns_tcp: bool,
++
++    #[arg(long, conflicts_with = "dns_tcp", help = "Disable TCP DNS hijacking")]
++    no_dns_tcp: bool,
++
++    #[arg(long, conflicts_with = "no_dns_udp", help = "Enable UDP DNS hijacking")]
++    dns_udp: bool,
++
++    #[arg(long, conflicts_with = "dns_udp", help = "Disable UDP DNS hijacking")]
++    no_dns_udp: bool,
++
++    #[arg(long, conflicts_with = "no_quic", help = "Enable QUIC")]
++    quic: bool,
++
++    #[arg(long, conflicts_with = "quic", help = "Disable QUIC")]
++    no_quic: bool,
++
++    #[arg(long, conflicts_with = "no_memcg", help = "Enable memory limit")]
++    memcg: bool,
++
++    #[arg(long, conflicts_with = "memcg", help = "Disable memory limit")]
++    no_memcg: bool,
++
++    #[arg(long, value_name = "LIMIT", help = "Memory limit, for example 100M")]
++    memcg_limit: Option<String>,
++
++    #[arg(
++        long = "taskset",
++        conflicts_with = "no_taskset",
++        help = "Enable CPU assignment with taskset"
++    )]
++    taskset: bool,
++
++    #[arg(
++        long = "no-taskset",
++        conflicts_with = "taskset",
++        help = "Disable CPU assignment"
++    )]
++    no_taskset: bool,
++
++    #[arg(long, value_name = "LIST", help = "Allowed CPU cores, for example 0-7")]
++    allow_cpu: Option<String>,
++
++    #[arg(long, conflicts_with = "no_blkio", help = "Enable disk I/O weight")]
++    blkio: bool,
++
++    #[arg(long, conflicts_with = "blkio", help = "Disable disk I/O weight")]
++    no_blkio: bool,
++
++    #[arg(
++        long = "io-weight",
++        alias = "weight",
++        value_name = "VALUE",
++        help = "Disk I/O weight"
++    )]
++    weight: Option<String>,
++
++    #[arg(long, conflicts_with = "no_bypass_cn", help = "Enable CNIP bypass")]
++    bypass_cn: bool,
++
++    #[arg(
++        long,
++        conflicts_with_all = ["bypass_cn", "bypass_cn_v4", "bypass_cn_v6"],
++        help = "Disable CNIP bypass"
++    )]
++    no_bypass_cn: bool,
++
++    #[arg(
++        long,
++        conflicts_with = "no_bypass_cn",
++        help = "Enable IPv4 CNIP bypass"
++    )]
++    bypass_cn_v4: bool,
++
++    #[arg(
++        long,
++        conflicts_with = "no_bypass_cn",
++        help = "Enable IPv6 CNIP bypass"
++    )]
++    bypass_cn_v6: bool,
++
++    #[arg(long, value_name = "PATH", help = "IPv4 CNIP CIDR file")]
++    cn_ip_file: Option<PathBuf>,
++
++    #[arg(long, value_name = "PATH", help = "IPv6 CNIP CIDR file")]
++    cn_ipv6_file: Option<PathBuf>,
++
++    #[arg(long, value_name = "CIDR", help = "Fake-IP IPv4 range")]
++    fake_ip_range: Option<String>,
++
++    #[arg(long, value_name = "CIDR", help = "Fake-IP IPv6 range")]
++    fake_ip6_range: Option<String>,
++}
++
++#[derive(Clone, Copy, Debug, ValueEnum)]
++#[value(rename_all = "kebab-case")]
++enum NetworkMode {
++    Tun,
++    Tproxy,
++    Ebpf,
++    Redirect,
++    Mixed,
++    Enhance,
++}
++
++impl NetworkMode {
++    fn as_str(self) -> &'static str {
++        match self {
++            Self::Tun => "tun",
++            Self::Tproxy => "tproxy",
++            Self::Ebpf => "ebpf",
++            Self::Redirect => "redirect",
++            Self::Mixed => "mixed",
++            Self::Enhance => "enhance",
++        }
++    }
++}
++
++#[derive(Clone, Copy, Debug, ValueEnum)]
++#[value(rename_all = "kebab-case")]
++enum Ipv6Mode {
++    #[value(alias = "enabled", alias = "true", alias = "1")]
++    Enable,
++    #[value(alias = "bypassed", alias = "false", alias = "0")]
++    Bypass,
++    #[value(alias = "disabled", alias = "system_disable", alias = "off")]
++    Disable,
++}
++
++impl Ipv6Mode {
++    fn as_str(self) -> &'static str {
++        match self {
++            Self::Enable => "enable",
++            Self::Bypass => "bypass",
++            Self::Disable => "disable",
++        }
++    }
++}
++
++#[derive(Debug, Subcommand)]
++#[command(rename_all = "kebab-case")]
++enum RawCommand {
++    Up {
++        #[arg(value_enum, value_name = "MODE")]
++        run_mode: Option<NetworkMode>,
++    },
++    Boot,
++    Down,
++    Restart {
++        #[arg(value_enum, value_name = "MODE")]
++        run_mode: Option<NetworkMode>,
++    },
++    Status,
++    Service {
++        #[command(subcommand)]
++        command: RawServiceCommand,
++    },
++    Mode {
++        #[command(subcommand)]
++        command: RawModeCommand,
++    },
++    Config {
++        #[command(subcommand)]
++        command: RawConfigCommand,
++    },
++    Resource {
++        #[command(subcommand)]
++        command: RawResourceCommand,
++    },
++    Cnip {
++        #[command(subcommand)]
++        command: RawCnipCommand,
++    },
++    Monitor {
++        #[command(subcommand)]
++        command: Option<RawMonitorCommand>,
++    },
 +    #[command(alias = "wifi")]
 +    NetworkMatch {
-         #[command(subcommand)]
-         command: RawWifiCommand,
-     },
++        #[command(subcommand)]
++        command: RawWifiCommand,
++    },
++    ServiceControl {
++        #[command(subcommand)]
++        command: RawServiceControlCommand,
++    },
 +    Clashapi {
 +        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
 +        args: Vec<String>,
 +    },
- }
- 
- #[derive(Debug, Subcommand)]
-@@ -388,6 +396,8 @@ enum RawCnipCommand {
- #[command(rename_all = "kebab-case")]
- enum RawMonitorCommand {
-     Stop,
++}
++
++#[derive(Debug, Subcommand)]
++#[command(rename_all = "kebab-case")]
++enum RawServiceCommand {
++    Start,
++    Stop,
 +    Restart,
 +    Status,
- }
- 
- #[derive(Debug, Subcommand)]
-@@ -518,9 +528,12 @@ impl RawCommand {
-             Self::Cnip { command } => Command::Cnip(command.into()),
-             Self::Monitor { command } => match command {
-                 Some(RawMonitorCommand::Stop) => Command::MonitorStop,
++}
++
++#[derive(Debug, Subcommand)]
++#[command(rename_all = "kebab-case")]
++enum RawModeCommand {
++    Apply {
++        #[arg(value_enum, value_name = "MODE")]
++        run_mode: Option<NetworkMode>,
++    },
++    Clear,
++    Renew {
++        #[arg(value_enum, value_name = "MODE")]
++        run_mode: Option<NetworkMode>,
++    },
++}
++
++#[derive(Debug, Subcommand)]
++#[command(rename_all = "kebab-case")]
++enum RawConfigCommand {
++    Sync,
++}
++
++#[derive(Debug, Subcommand)]
++#[command(rename_all = "kebab-case")]
++enum RawResourceCommand {
++    Apply,
++}
++
++#[derive(Debug, Subcommand)]
++#[command(rename_all = "kebab-case")]
++enum RawCnipCommand {
++    Reload,
++}
++
++#[derive(Debug, Subcommand)]
++#[command(rename_all = "kebab-case")]
++enum RawMonitorCommand {
++    Stop,
++    Restart,
++    Status,
++}
++
++#[derive(Debug, Subcommand)]
++#[command(rename_all = "kebab-case")]
++enum RawWifiCommand {
++    Apply,
++}
++
++#[derive(Debug, Subcommand)]
++#[command(rename_all = "kebab-case")]
++enum RawServiceControlCommand {
++    /// Validate, normalize and atomically save a JSON settings document.
++    Apply {
++        #[arg(value_name = "JSON_FILE")]
++        file: PathBuf,
++    },
++    /// Dispatch one event emitted by the Android host application.
++    Event {
++        #[arg(value_enum, value_name = "EVENT")]
++        event: ServiceControlEventArg,
++        #[arg(long, value_name = "SSID")]
++        ssid: Option<String>,
++        #[arg(long, value_name = "BSSID")]
++        bssid: Option<String>,
++    },
++    /// Show persisted policy and actual core state.
++    Status,
++}
++
++#[derive(Clone, Copy, Debug, ValueEnum)]
++#[value(rename_all = "kebab-case")]
++enum ServiceControlEventArg {
++    WifiConnected,
++    WifiDisconnected,
++    DeviceLocked,
++    DeviceUnlocked,
++    ScheduleStart,
++    ScheduleStop,
++}
++
++pub(crate) fn parse_args(args: Vec<String>) -> Result<Cli> {
++    let raw = match RawCli::try_parse_from(std::iter::once("boxctl".to_string()).chain(args)) {
++        Ok(raw) => raw,
++        Err(error) => match error.kind() {
++            clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion => {
++                let _ = error.print();
++                process::exit(0);
++            }
++            _ => return Err(error.to_string()),
++        },
++    };
++
++    raw.into_cli()
++}
++
++impl RawCli {
++    fn into_cli(self) -> Result<Cli> {
++        let mut overrides = self.options.to_overrides();
++        let command = self.command.into_command(&mut overrides)?;
++        Ok(Cli {
++            home: self.options.home,
++            dry_run: self.options.dry_run,
++            verbose: self.options.verbose,
++            overrides,
++            command,
++        })
++    }
++}
++
++impl RawOptions {
++    fn to_overrides(&self) -> ConfigOverrides {
++        let mut bypass_cn_ip = None;
++        let mut bypass_cn_ip_v4 = None;
++        let mut bypass_cn_ip_v6 = None;
++        if self.bypass_cn {
++            bypass_cn_ip = Some(true);
++            bypass_cn_ip_v4 = Some(true);
++            bypass_cn_ip_v6 = Some(true);
++        }
++        if self.no_bypass_cn {
++            bypass_cn_ip = Some(false);
++            bypass_cn_ip_v4 = Some(false);
++            bypass_cn_ip_v6 = Some(false);
++        }
++        if self.bypass_cn_v4 {
++            bypass_cn_ip = Some(true);
++            bypass_cn_ip_v4 = Some(true);
++        }
++        if self.bypass_cn_v6 {
++            bypass_cn_ip = Some(true);
++            bypass_cn_ip_v6 = Some(true);
++        }
++
++        let mut overrides = ConfigOverrides {
++            db_path: self.db_path.clone(),
++            bin_name: self.bin_name.clone(),
++            bin_path: self.bin_path.clone(),
++            config_path: self.config_path.clone(),
++            network_mode: self.mode.map(|mode| mode.as_str().to_string()),
++            proxy_mode: self.proxy_mode.clone(),
++            tproxy_port: self.tproxy_port.clone(),
++            redir_port: self.redir_port.clone(),
++            tun_device: self.tun_device.clone(),
++            dns_hijack_mode: self.dns_mode.clone(),
++            mihomo_dns_port: self.dns_port.clone(),
++            mihomo_dns_forward: self.dns_forward.clone(),
++            ipv6_mode: self.ipv6_mode.map(|mode| mode.as_str().to_string()),
++            memcg_limit: self.memcg_limit.clone(),
++            allow_cpu: self.allow_cpu.clone(),
++            weight: self.weight.clone(),
++            bypass_cn_ip,
++            bypass_cn_ip_v4,
++            bypass_cn_ip_v6,
++            cn_ip_file: self.cn_ip_file.clone(),
++            cn_ipv6_file: self.cn_ipv6_file.clone(),
++            fake_ip_range: self.fake_ip_range.clone(),
++            fake_ip6_range: self.fake_ip6_range.clone(),
++            ..ConfigOverrides::default()
++        };
++        set_flag(&mut overrides.ipv6_mode, self.ipv6, "enable");
++        set_flag(&mut overrides.ipv6_mode, self.no_ipv6, "bypass");
++        set_bool(&mut overrides.proxy_tcp, self.tcp, true);
++        set_bool(&mut overrides.proxy_tcp, self.no_tcp, false);
++        set_bool(&mut overrides.proxy_udp, self.udp, true);
++        set_bool(&mut overrides.proxy_udp, self.no_udp, false);
++        set_bool(&mut overrides.dns_hijack_tcp, self.dns_tcp, true);
++        set_bool(&mut overrides.dns_hijack_tcp, self.no_dns_tcp, false);
++        set_bool(&mut overrides.dns_hijack_udp, self.dns_udp, true);
++        set_bool(&mut overrides.dns_hijack_udp, self.no_dns_udp, false);
++        set_flag(&mut overrides.quic, self.quic, "enable");
++        set_flag(&mut overrides.quic, self.no_quic, "disable");
++        set_bool(&mut overrides.cgroup_memcg, self.memcg, true);
++        set_bool(&mut overrides.cgroup_memcg, self.no_memcg, false);
++        set_bool(&mut overrides.taskset_cpu, self.taskset, true);
++        set_bool(&mut overrides.taskset_cpu, self.no_taskset, false);
++        set_bool(&mut overrides.cgroup_blkio, self.blkio, true);
++        set_bool(&mut overrides.cgroup_blkio, self.no_blkio, false);
++        overrides
++    }
++}
++
++impl RawCommand {
++    fn into_command(self, overrides: &mut ConfigOverrides) -> Result<Command> {
++        Ok(match self {
++            Self::Up { run_mode } => {
++                set_mode_override(overrides, run_mode)?;
++                Command::Up
++            }
++            Self::Boot => Command::Boot,
++            Self::Down => Command::Down,
++            Self::Restart { run_mode } => {
++                set_mode_override(overrides, run_mode)?;
++                Command::Restart
++            }
++            Self::Status => Command::Status,
++            Self::Service { command } => Command::Service(command.into()),
++            Self::Mode { command } => command.into_command(overrides)?,
++            Self::Config { command } => Command::Config(command.into()),
++            Self::Resource { command } => Command::Resource(command.into()),
++            Self::Cnip { command } => Command::Cnip(command.into()),
++            Self::Monitor { command } => match command {
++                Some(RawMonitorCommand::Stop) => Command::MonitorStop,
 +                Some(RawMonitorCommand::Restart) => Command::MonitorRestart,
 +                Some(RawMonitorCommand::Status) => Command::MonitorStatus,
-                 None => Command::Monitor,
-             },
--            Self::Wifi { command } => Command::Wifi(command.into()),
++                None => Command::Monitor,
++            },
 +            Self::NetworkMatch { command } => Command::Wifi(command.into()),
++            Self::ServiceControl { command } => Command::ServiceControl(command.into()),
 +            Self::Clashapi { args } => Command::Clashapi(args),
-         })
-     }
- }
++        })
++    }
++}
++
++impl RawModeCommand {
++    fn into_command(self, overrides: &mut ConfigOverrides) -> Result<Command> {
++        Ok(match self {
++            Self::Apply { run_mode } => {
++                set_mode_override(overrides, run_mode)?;
++                Command::Mode(ModeCommand::Apply)
++            }
++            Self::Clear => Command::Mode(ModeCommand::Clear),
++            Self::Renew { run_mode } => {
++                set_mode_override(overrides, run_mode)?;
++                Command::Mode(ModeCommand::Renew)
++            }
++        })
++    }
++}
++
++impl From<RawServiceCommand> for ServiceCommand {
++    fn from(value: RawServiceCommand) -> Self {
++        match value {
++            RawServiceCommand::Start => Self::Start,
++            RawServiceCommand::Stop => Self::Stop,
++            RawServiceCommand::Restart => Self::Restart,
++            RawServiceCommand::Status => Self::Status,
++        }
++    }
++}
++
++impl From<RawConfigCommand> for ConfigCommand {
++    fn from(value: RawConfigCommand) -> Self {
++        match value {
++            RawConfigCommand::Sync => Self::Sync,
++        }
++    }
++}
++
++impl From<RawResourceCommand> for ResourceCommand {
++    fn from(value: RawResourceCommand) -> Self {
++        match value {
++            RawResourceCommand::Apply => Self::Apply,
++        }
++    }
++}
++
++impl From<RawCnipCommand> for CnipCommand {
++    fn from(value: RawCnipCommand) -> Self {
++        match value {
++            RawCnipCommand::Reload => Self::Reload,
++        }
++    }
++}
++
++impl From<RawWifiCommand> for WifiCommand {
++    fn from(value: RawWifiCommand) -> Self {
++        match value {
++            RawWifiCommand::Apply => Self::Apply,
++        }
++    }
++}
++
++impl From<RawServiceControlCommand> for ServiceControlCommand {
++    fn from(value: RawServiceControlCommand) -> Self {
++        match value {
++            RawServiceControlCommand::Apply { file } => Self::Apply(file),
++            RawServiceControlCommand::Status => Self::Status,
++            RawServiceControlCommand::Event { event, ssid, bssid } => {
++                let event = match event {
++                    ServiceControlEventArg::WifiConnected => crate::service_control::ServiceControlEvent::WifiConnected { ssid, bssid },
++                    ServiceControlEventArg::WifiDisconnected => crate::service_control::ServiceControlEvent::WifiDisconnected,
++                    ServiceControlEventArg::DeviceLocked => crate::service_control::ServiceControlEvent::DeviceLocked,
++                    ServiceControlEventArg::DeviceUnlocked => crate::service_control::ServiceControlEvent::DeviceUnlocked,
++                    ServiceControlEventArg::ScheduleStart => crate::service_control::ServiceControlEvent::ScheduleStart,
++                    ServiceControlEventArg::ScheduleStop => crate::service_control::ServiceControlEvent::ScheduleStop,
++                };
++                Self::Event(event)
++            }
++        }
++    }
++}
++
++fn set_mode_override(overrides: &mut ConfigOverrides, mode: Option<NetworkMode>) -> Result<()> {
++    let Some(mode) = mode else {
++        return Ok(());
++    };
++    let mode = mode.as_str().to_string();
++    if let Some(current) = &overrides.network_mode {
++        if current != &mode {
++            return Err(format!(
++                "network mode specified twice: {current} and {mode}"
++            ));
++        }
++    }
++    overrides.network_mode = Some(mode);
++    Ok(())
++}
++
++fn set_bool(target: &mut Option<bool>, enabled: bool, value: bool) {
++    if enabled {
++        *target = Some(value);
++    }
++}
++
++fn set_flag(target: &mut Option<String>, enabled: bool, value: &str) {
++    if enabled {
++        *target = Some(value.to_string());
++    }
++}
++
++pub(crate) fn print_version() {
++    let build_time = option_env!("BOXCTL_BUILD_TIME").unwrap_or("unknown");
++    println!("boxctl {} ({build_time})", env!("CARGO_PKG_VERSION"));
++}
 diff --git a/boxctl/src/config.rs b/boxctl/src/config.rs
 index 6eb281a..7dc9006 100644
 --- a/boxctl/src/config.rs
@@ -1105,12 +2382,458 @@ index ab3c5a7..b453878 100644
      profile.intranet_cidrs4 = read_string_list(&conn, "intranet_ipv4_cidrs", "value")?;
      profile.intranet_cidrs6 = read_string_list(&conn, "intranet_ipv6_cidrs", "value")?;
      Ok(profile)
+diff --git a/boxctl/src/control.rs b/boxctl/src/control.rs
+index 0000000..0000000 100644
+--- a/boxctl/src/control.rs
++++ b/boxctl/src/control.rs
+@@ -1,207 +1,234 @@
+-use crate::config::Config;
+-use crate::core_config;
+-use crate::exec::Runner;
+-use crate::{logger, monitor, rules, service, Result};
+-use logger::{arg, LogKey};
+-use std::thread;
+-mod lock;
+-use lock::OperationLock;
+-
+-pub(crate) fn with_operation_lock<T>(
+-    config: &Config,
+-    operation: impl FnOnce() -> Result<T>,
+-) -> Result<T> {
+-    let _lock = OperationLock::acquire(config)?;
+-    operation()
+-}
+-
+-pub fn up(config: &Config, runner: &Runner) -> Result<()> {
+-    with_operation_lock(config, || up_inner(config, runner, true))
+-}
+-
+-pub(crate) fn up_from_monitor(config: &Config, runner: &Runner) -> Result<()> {
+-    with_operation_lock(config, || up_inner(config, runner, false))
+-}
+-
+-fn up_inner(config: &Config, runner: &Runner, manage_monitor: bool) -> Result<()> {
+-    logger::info_key(config, LogKey::StartupBegin, &logger::startup_args(config));
+-    if let Err(err) = core_config::sync(config) {
+-        log_startup_failed(config, &err);
+-        return Err(err);
+-    }
+-
+-    let (service_result, rules_result) = thread::scope(|scope| {
+-        let rules_handle = scope.spawn(|| rules::apply(config, runner));
+-        let service_result = service::start(config, runner);
+-        let rules_result = join_result(rules_handle.join(), "inbound rules thread panicked");
+-        (service_result, rules_result)
+-    });
+-
+-    if service_result.is_err() || rules_result.is_err() {
+-        let mut failures = Vec::new();
+-        if let Err(err) = service_result {
+-            failures.push(format!("start core failed: {err}"));
+-        }
+-        if let Err(err) = rules_result {
+-            failures.push(format!("apply rules failed: {err}"));
+-        }
+-
+-        let error = rollback_startup(config, runner, failures.join("; "));
+-        log_startup_failed(config, &error);
+-        return Err(error);
+-    }
+-    if manage_monitor {
+-        if let Err(err) = monitor::run(config, runner) {
+-            let error = rollback_startup(config, runner, format!("start monitor failed: {err}"));
+-            log_startup_failed(config, &error);
+-            return Err(error);
+-        }
+-    }
+-    logger::info_key(config, LogKey::StartupCompleted, &[]);
+-    Ok(())
+-}
+-
+-fn rollback_startup(config: &Config, runner: &Runner, primary: String) -> String {
+-    let (service_result, rules_result) = thread::scope(|scope| {
+-        let rules_handle = scope.spawn(|| rules::clear(config, runner));
+-        let service_result = service::stop(config, runner);
+-        let rules_result = join_result(rules_handle.join(), "rules rollback thread panicked");
+-        (service_result, rules_result)
+-    });
+-
+-    let mut rollback_failures = Vec::new();
+-    if let Err(err) = service_result {
+-        rollback_failures.push(format!("stop core: {err}"));
+-    }
+-    if let Err(err) = rules_result {
+-        rollback_failures.push(format!("clear rules: {err}"));
+-    }
+-
+-    startup_failure_with_rollback(&primary, &rollback_failures)
+-}
+-
+-fn startup_failure_with_rollback(primary: &str, rollback_failures: &[String]) -> String {
+-    if rollback_failures.is_empty() {
+-        primary.to_string()
+-    } else {
+-        format!(
+-            "{primary}; rollback failed: {}",
+-            rollback_failures.join("; ")
+-        )
+-    }
+-}
+-
+-pub fn boot(config: &Config, runner: &Runner) -> Result<()> {
+-    if config.wifi_network_control_enabled {
+-        monitor::apply_wifi_policy(config, runner)?;
+-        monitor::run(config, runner)?;
+-        return Ok(());
+-    }
+-
+-    with_operation_lock(config, || up_inner(config, runner, true))
+-}
+-
+-pub fn down(config: &Config, runner: &Runner) -> Result<()> {
+-    with_operation_lock(config, || down_inner(config, runner, true))
+-}
+-
+-pub(crate) fn down_from_monitor(config: &Config, runner: &Runner) -> Result<()> {
+-    with_operation_lock(config, || down_inner(config, runner, false))
+-}
+-
+-fn down_inner(config: &Config, runner: &Runner, manage_monitor: bool) -> Result<()> {
+-    logger::warn_key(
+-        config,
+-        LogKey::StopBegin,
+-        &[
+-            arg("core", &config.bin_name),
+-            arg("mode", config.network_mode),
+-        ],
+-    );
+-
+-    let (rules_result, service_result) = thread::scope(|scope| {
+-        let service_handle = scope.spawn(|| service::stop(config, runner));
+-        let rules_result = rules::clear(config, runner);
+-        let service_result = join_result(service_handle.join(), "service stop thread panicked");
+-        (rules_result, service_result)
+-    });
+-
+-    rules_result?;
+-    service_result?;
+-    if manage_monitor {
+-        monitor::run(config, runner)?;
+-    }
+-    logger::warn_key(config, LogKey::StopCompleted, &[]);
+-    Ok(())
+-}
+-
+-pub fn restart(config: &Config, runner: &Runner) -> Result<()> {
+-    with_operation_lock(config, || {
+-        logger::warn_key(
+-            config,
+-            LogKey::RestartBegin,
+-            &[
+-                arg("core", &config.bin_name),
+-                arg("mode", config.network_mode),
+-            ],
+-        );
+-        down_inner(config, runner, false)?;
+-        up_inner(config, runner, true)
+-    })
+-}
+-
+-pub fn status(config: &Config, runner: &Runner) -> Result<()> {
+-    logger::info_key(
+-        config,
+-        LogKey::StatusSummary,
+-        &[
+-            arg("core", &config.bin_name),
+-            arg("mode", config.network_mode),
+-            arg("tun", &config.tun_device),
+-            arg("tproxy", &config.tproxy_port),
+-            arg("redir", &config.redir_port),
+-            arg(
+-                "dns",
+-                format!("{}:{}", config.dns_hijack_mode, config.mihomo_dns_port),
+-            ),
+-            logger::enabled_arg("performance", config.performance_mode),
+-        ],
+-    );
+-    logger::info_key(
+-        config,
+-        LogKey::CoreConfigRead,
+-        &logger::core_config_args(config),
+-    );
+-    service::status(config, runner)
+-}
+-
+-fn join_result(joined: std::thread::Result<Result<()>>, message: &str) -> Result<()> {
+-    match joined {
+-        Ok(result) => result,
+-        Err(_) => Err(message.to_string()),
+-    }
+-}
+-
+-fn log_startup_failed(config: &Config, error: &str) {
+-    logger::error_key(config, LogKey::StartupFailed, &[arg("error", error)]);
+-}
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::startup_failure_with_rollback;
+-
+-    #[test]
+-    fn rollback_error_keeps_the_startup_failure() {
+-        let error = startup_failure_with_rollback(
+-            "apply rules failed: iptables failed",
+-            &[
+-                "stop core: process remains".to_string(),
+-                "clear rules: restore failed".to_string(),
+-            ],
+-        );
+-
+-        assert!(error.contains("apply rules failed: iptables failed"));
+-        assert!(error.contains("stop core: process remains"));
+-        assert!(error.contains("clear rules: restore failed"));
+-    }
+-}
++use crate::config::Config;
++use crate::core_config;
++use crate::exec::Runner;
++use crate::{logger, monitor, rules, service, Result};
++use logger::{arg, LogKey};
++use std::thread;
++mod lock;
++use lock::OperationLock;
++
++pub(crate) fn with_operation_lock<T>(
++    config: &Config,
++    operation: impl FnOnce() -> Result<T>,
++) -> Result<T> {
++    let _lock = OperationLock::acquire(config)?;
++    operation()
++}
++
++/// Apply a Service Control intent under the same operation lock as manual
++/// start/stop/restart commands. Actual process state is checked only after the
++/// lock is acquired, making repeated and concurrent events idempotent.
++pub(crate) fn apply_service_control_intent(
++    config: &Config,
++    runner: &Runner,
++    desired: crate::service_control::DesiredServiceState,
++) -> Result<bool> {
++    with_operation_lock(config, || match desired {
++        crate::service_control::DesiredServiceState::Start => {
++            if service::is_running(config, runner) {
++                return Ok(false);
++            }
++            up_inner(config, runner, false)?;
++            Ok(true)
++        }
++        crate::service_control::DesiredServiceState::Stop => {
++            if !service::is_running(config, runner) {
++                return Ok(false);
++            }
++            down_inner(config, runner, false)?;
++            Ok(true)
++        }
++        crate::service_control::DesiredServiceState::Unchanged => Ok(false),
++    })
++}
++
++pub fn up(config: &Config, runner: &Runner) -> Result<()> {
++    with_operation_lock(config, || up_inner(config, runner, true))
++}
++
++pub(crate) fn up_from_monitor(config: &Config, runner: &Runner) -> Result<()> {
++    with_operation_lock(config, || up_inner(config, runner, false))
++}
++
++fn up_inner(config: &Config, runner: &Runner, manage_monitor: bool) -> Result<()> {
++    logger::info_key(config, LogKey::StartupBegin, &logger::startup_args(config));
++    if let Err(err) = core_config::sync(config) {
++        log_startup_failed(config, &err);
++        return Err(err);
++    }
++
++    let (service_result, rules_result) = thread::scope(|scope| {
++        let rules_handle = scope.spawn(|| rules::apply(config, runner));
++        let service_result = service::start(config, runner);
++        let rules_result = join_result(rules_handle.join(), "inbound rules thread panicked");
++        (service_result, rules_result)
++    });
++
++    if service_result.is_err() || rules_result.is_err() {
++        let mut failures = Vec::new();
++        if let Err(err) = service_result {
++            failures.push(format!("start core failed: {err}"));
++        }
++        if let Err(err) = rules_result {
++            failures.push(format!("apply rules failed: {err}"));
++        }
++
++        let error = rollback_startup(config, runner, failures.join("; "));
++        log_startup_failed(config, &error);
++        return Err(error);
++    }
++    if manage_monitor {
++        if let Err(err) = monitor::run(config, runner) {
++            let error = rollback_startup(config, runner, format!("start monitor failed: {err}"));
++            log_startup_failed(config, &error);
++            return Err(error);
++        }
++    }
++    logger::info_key(config, LogKey::StartupCompleted, &[]);
++    Ok(())
++}
++
++fn rollback_startup(config: &Config, runner: &Runner, primary: String) -> String {
++    let (service_result, rules_result) = thread::scope(|scope| {
++        let rules_handle = scope.spawn(|| rules::clear(config, runner));
++        let service_result = service::stop(config, runner);
++        let rules_result = join_result(rules_handle.join(), "rules rollback thread panicked");
++        (service_result, rules_result)
++    });
++
++    let mut rollback_failures = Vec::new();
++    if let Err(err) = service_result {
++        rollback_failures.push(format!("stop core: {err}"));
++    }
++    if let Err(err) = rules_result {
++        rollback_failures.push(format!("clear rules: {err}"));
++    }
++
++    startup_failure_with_rollback(&primary, &rollback_failures)
++}
++
++fn startup_failure_with_rollback(primary: &str, rollback_failures: &[String]) -> String {
++    if rollback_failures.is_empty() {
++        primary.to_string()
++    } else {
++        format!(
++            "{primary}; rollback failed: {}",
++            rollback_failures.join("; ")
++        )
++    }
++}
++
++pub fn boot(config: &Config, runner: &Runner) -> Result<()> {
++    if config.wifi_network_control_enabled {
++        monitor::apply_wifi_policy(config, runner)?;
++        monitor::run(config, runner)?;
++        return Ok(());
++    }
++
++    with_operation_lock(config, || up_inner(config, runner, true))
++}
++
++pub fn down(config: &Config, runner: &Runner) -> Result<()> {
++    with_operation_lock(config, || down_inner(config, runner, true))
++}
++
++pub(crate) fn down_from_monitor(config: &Config, runner: &Runner) -> Result<()> {
++    with_operation_lock(config, || down_inner(config, runner, false))
++}
++
++fn down_inner(config: &Config, runner: &Runner, manage_monitor: bool) -> Result<()> {
++    logger::warn_key(
++        config,
++        LogKey::StopBegin,
++        &[
++            arg("core", &config.bin_name),
++            arg("mode", config.network_mode),
++        ],
++    );
++
++    let (rules_result, service_result) = thread::scope(|scope| {
++        let service_handle = scope.spawn(|| service::stop(config, runner));
++        let rules_result = rules::clear(config, runner);
++        let service_result = join_result(service_handle.join(), "service stop thread panicked");
++        (rules_result, service_result)
++    });
++
++    rules_result?;
++    service_result?;
++    if manage_monitor {
++        monitor::run(config, runner)?;
++    }
++    logger::warn_key(config, LogKey::StopCompleted, &[]);
++    Ok(())
++}
++
++pub fn restart(config: &Config, runner: &Runner) -> Result<()> {
++    with_operation_lock(config, || {
++        logger::warn_key(
++            config,
++            LogKey::RestartBegin,
++            &[
++                arg("core", &config.bin_name),
++                arg("mode", config.network_mode),
++            ],
++        );
++        down_inner(config, runner, false)?;
++        up_inner(config, runner, true)
++    })
++}
++
++pub fn status(config: &Config, runner: &Runner) -> Result<()> {
++    logger::info_key(
++        config,
++        LogKey::StatusSummary,
++        &[
++            arg("core", &config.bin_name),
++            arg("mode", config.network_mode),
++            arg("tun", &config.tun_device),
++            arg("tproxy", &config.tproxy_port),
++            arg("redir", &config.redir_port),
++            arg(
++                "dns",
++                format!("{}:{}", config.dns_hijack_mode, config.mihomo_dns_port),
++            ),
++            logger::enabled_arg("performance", config.performance_mode),
++        ],
++    );
++    logger::info_key(
++        config,
++        LogKey::CoreConfigRead,
++        &logger::core_config_args(config),
++    );
++    service::status(config, runner)
++}
++
++fn join_result(joined: std::thread::Result<Result<()>>, message: &str) -> Result<()> {
++    match joined {
++        Ok(result) => result,
++        Err(_) => Err(message.to_string()),
++    }
++}
++
++fn log_startup_failed(config: &Config, error: &str) {
++    logger::error_key(config, LogKey::StartupFailed, &[arg("error", error)]);
++}
++
++#[cfg(test)]
++mod tests {
++    use super::startup_failure_with_rollback;
++
++    #[test]
++    fn rollback_error_keeps_the_startup_failure() {
++        let error = startup_failure_with_rollback(
++            "apply rules failed: iptables failed",
++            &[
++                "stop core: process remains".to_string(),
++                "clear rules: restore failed".to_string(),
++            ],
++        );
++
++        assert!(error.contains("apply rules failed: iptables failed"));
++        assert!(error.contains("stop core: process remains"));
++        assert!(error.contains("clear rules: restore failed"));
++    }
++}
 diff --git a/curr/boxctl/src/lib.rs b/boxctl/src/lib.rs
 new file mode 100644
-index 0000000..13486cb
+index 0000000..0000000
 --- /dev/null
 +++ b/boxctl/src/lib.rs
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,90 @@
 +//! BoxProxy v274 pure-Rust runtime controller library & CLI (`boxctl`).
 +
 +pub mod atomic_file;
@@ -1183,6 +2906,21 @@ index 0000000..13486cb
 +        cli::Command::MonitorRestart => monitor::restart(&cfg, &runner),
 +        cli::Command::MonitorStatus => monitor::status(&cfg),
 +        cli::Command::Wifi(cli::WifiCommand::Apply) => monitor::apply_wifi_policy(&cfg, &runner),
++        cli::Command::ServiceControl(cli::ServiceControlCommand::Apply(path)) => {
++            let bytes = std::fs::read(&path)
++                .map_err(|err| format!("read Service Control settings {} failed: {err}", path.display()))?;
++            let settings = serde_json::from_slice::<service_control::ServiceControlSettings>(&bytes)
++                .map_err(|err| format!("parse Service Control settings {} failed: {err}", path.display()))?;
++            service_control::save_settings(&cfg, &settings)
++        }
++        cli::Command::ServiceControl(cli::ServiceControlCommand::Event(event)) => {
++            let desired = service_control::dispatch_event(&cfg, &runner, event)?;
++            println!("service control intent: {desired:?}");
++            Ok(())
++        }
++        cli::Command::ServiceControl(cli::ServiceControlCommand::Status) => {
++            service_control::status(&cfg, &runner)
++        }
 +        cli::Command::Clashapi(args) => clashapi_history::handle_cli(&cfg.paths.db, &args),
 +    }
 +}
@@ -1191,13 +2929,15 @@ new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/boxctl/src/service_control.rs
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,284 @@
 +//! Declarative Service Control policy model ported from AsteriskBOX.
 +//!
 +//! This module deliberately contains policy only. Android event collection and
 +//! process supervision are separate concerns; a network observation must never
 +//! directly own the Honk process lifecycle.
 +use serde::{Deserialize, Serialize};
++use std::fs;
++use std::path::PathBuf;
 +
 +const MAX_MATCH_ENTRIES: usize = 64;
 +
@@ -1261,6 +3001,62 @@ index 0000000..0000000
 +    Start,
 +    Stop,
 +    Unchanged,
++}
++
++const SETTINGS_FILE: &str = "service_control.json";
++
++/// Load the last atomically-published Service Control policy.
++pub fn load_settings(config: &crate::config::Config) -> crate::Result<ServiceControlSettings> {
++    let path = config.paths.state.join(SETTINGS_FILE);
++    match fs::read(&path) {
++        Ok(bytes) => serde_json::from_slice::<ServiceControlSettings>(&bytes)
++            .map(ServiceControlSettings::normalized)
++            .map_err(|err| format!("parse Service Control settings {} failed: {err}", path.display())),
++        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(ServiceControlSettings::default()),
++        Err(err) => Err(format!("read Service Control settings {} failed: {err}", path.display())),
++    }
++}
++
++/// Persist a normalized policy using an atomic rename so event handlers never
++/// observe a partially-written settings document.
++pub fn save_settings(
++    config: &crate::config::Config,
++    settings: &ServiceControlSettings,
++) -> crate::Result<()> {
++    let path: PathBuf = config.paths.state.join(SETTINGS_FILE);
++    fs::create_dir_all(&config.paths.state)
++        .map_err(|err| format!("create Service Control state directory failed: {err}"))?;
++    let normalized = settings.clone().normalized();
++    let bytes = serde_json::to_vec_pretty(&normalized)
++        .map_err(|err| format!("encode Service Control settings failed: {err}"))?;
++    crate::atomic_file::write_atomic(&path, &bytes, None)
++        .map_err(|err| format!("save Service Control settings {} failed: {err}", path.display()))
++}
++
++/// Evaluate one Android-originated event and reconcile the real Honk/BoxProxy
++/// process state through the shared serialized lifecycle controller.
++pub fn dispatch_event(
++    config: &crate::config::Config,
++    runner: &crate::exec::Runner,
++    event: ServiceControlEvent,
++) -> crate::Result<DesiredServiceState> {
++    let settings = load_settings(config)?;
++    let desired = settings.evaluate(&event);
++    crate::control::apply_service_control_intent(config, runner, desired)?;
++    Ok(desired)
++}
++
++/// Report persisted policy and actual core state; the latter is never inferred
++/// from the last requested action.
++pub fn status(config: &crate::config::Config, runner: &crate::exec::Runner) -> crate::Result<()> {
++    let settings = load_settings(config)?;
++    let running = crate::service::is_running(config, runner);
++    println!("service control: {}", if settings.enabled { "enabled" } else { "disabled" });
++    println!("honk core: {}", if running { "running" } else { "stopped" });
++    println!("wifi rules: {}", if settings.wifi.enabled { "enabled" } else { "disabled" });
++    println!("schedule: {}", if settings.schedule.enabled { "enabled" } else { "disabled" });
++    println!("keyguard: {}", if settings.keyguard.enabled { "enabled" } else { "disabled" });
++    Ok(())
 +}
 +
 +impl ServiceControlSettings {
