@@ -355,6 +355,14 @@ mod tests {
     }
 
     #[test]
+    fn cron_matcher_handles_steps_ranges_lists_and_sunday_alias() {
+        assert!(cron_matches("*/5 8-18 * * 1-5", [15, 9, 12, 6, 1]));
+        assert!(!cron_matches("*/5 8-18 * * 1-5", [16, 9, 12, 6, 1]));
+        assert!(cron_matches("0 0 1,15 * 0", [0, 0, 15, 4, 0]));
+        assert!(cron_matches("0 0 * * 7", [0, 0, 8, 4, 0]));
+    }
+
+    #[test]
     fn cron_validation_accepts_five_numeric_fields() {
         assert!(validate_cron("*/5 8-18 * * 1-5").is_ok());
         assert!(validate_cron("0 0 1 1 0").is_ok());
