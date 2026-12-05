@@ -139,27 +139,7 @@ fn parse_keyguard_state(output: &str) -> Option<bool> {
     None
 }
 
-#[cfg(test)]
-mod keyguard_state_tests {
-    use super::parse_keyguard_state;
 
-    #[test]
-    fn parses_window_manager_keyguard_state() {
-        assert_eq!(parse_keyguard_state("mShowingLockscreen=true"), Some(true));
-        assert_eq!(parse_keyguard_state("mKeyguardShowing=false"), Some(false));
-    }
-
-    #[test]
-    fn parses_trust_service_device_lock_state() {
-        assert_eq!(parse_keyguard_state("Device locked: true"), Some(true));
-        assert_eq!(parse_keyguard_state("deviceLocked=false"), Some(false));
-    }
-
-    #[test]
-    fn ignores_unknown_keyguard_output() {
-        assert_eq!(parse_keyguard_state("nothing useful here"), None);
-    }
-}
 
 pub(super) fn monitor_required(config: &Config, runner: &Runner) -> bool {
     // The monitor is the independent Service Control supervisor. It must not
@@ -330,4 +310,26 @@ pub(super) fn load_live_config(config: &Config) -> Config {
         );
         config.clone()
     })
+}
+
+#[cfg(test)]
+mod keyguard_state_tests {
+    use super::parse_keyguard_state;
+
+    #[test]
+    fn parses_window_manager_keyguard_state() {
+        assert_eq!(parse_keyguard_state("mShowingLockscreen=true"), Some(true));
+        assert_eq!(parse_keyguard_state("mKeyguardShowing=false"), Some(false));
+    }
+
+    #[test]
+    fn parses_trust_service_device_lock_state() {
+        assert_eq!(parse_keyguard_state("Device locked: true"), Some(true));
+        assert_eq!(parse_keyguard_state("deviceLocked=false"), Some(false));
+    }
+
+    #[test]
+    fn ignores_unknown_keyguard_output() {
+        assert_eq!(parse_keyguard_state("nothing useful here"), None);
+    }
 }
