@@ -5055,7 +5055,7 @@ diff --git a/boxctl/src/monitor/watcher.rs b/boxctl/src/monitor/watcher.rs
 index 0000000..0000000 100644
 --- a/boxctl/src/monitor/watcher.rs
 +++ b/boxctl/src/monitor/watcher.rs
-@@ -1,195 +1,333 @@
+@@ -1,195 +1,335 @@
 -use super::*;
 -
 -pub(super) fn monitor_worker_requested() -> bool {
@@ -5392,27 +5392,7 @@ index 0000000..0000000 100644
 +    None
 +}
 +
-+#[cfg(test)]
-+mod keyguard_state_tests {
-+    use super::parse_keyguard_state;
 +
-+    #[test]
-+    fn parses_window_manager_keyguard_state() {
-+        assert_eq!(parse_keyguard_state("mShowingLockscreen=true"), Some(true));
-+        assert_eq!(parse_keyguard_state("mKeyguardShowing=false"), Some(false));
-+    }
-+
-+    #[test]
-+    fn parses_trust_service_device_lock_state() {
-+        assert_eq!(parse_keyguard_state("Device locked: true"), Some(true));
-+        assert_eq!(parse_keyguard_state("deviceLocked=false"), Some(false));
-+    }
-+
-+    #[test]
-+    fn ignores_unknown_keyguard_output() {
-+        assert_eq!(parse_keyguard_state("nothing useful here"), None);
-+    }
-+}
 +
 +pub(super) fn monitor_required(config: &Config, runner: &Runner) -> bool {
 +    // The monitor is the independent Service Control supervisor. It must not
@@ -5583,6 +5563,28 @@ index 0000000..0000000 100644
 +        );
 +        config.clone()
 +    })
++}
++
++#[cfg(test)]
++mod keyguard_state_tests {
++    use super::parse_keyguard_state;
++
++    #[test]
++    fn parses_window_manager_keyguard_state() {
++        assert_eq!(parse_keyguard_state("mShowingLockscreen=true"), Some(true));
++        assert_eq!(parse_keyguard_state("mKeyguardShowing=false"), Some(false));
++    }
++
++    #[test]
++    fn parses_trust_service_device_lock_state() {
++        assert_eq!(parse_keyguard_state("Device locked: true"), Some(true));
++        assert_eq!(parse_keyguard_state("deviceLocked=false"), Some(false));
++    }
++
++    #[test]
++    fn ignores_unknown_keyguard_output() {
++        assert_eq!(parse_keyguard_state("nothing useful here"), None);
++    }
 +}
 diff --git a/boxctl/src/platform.rs b/boxctl/src/platform.rs
 index cbbe693..2579d1f 100644
