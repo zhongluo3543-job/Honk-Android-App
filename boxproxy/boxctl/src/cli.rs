@@ -21,6 +21,7 @@ pub(crate) enum Command {
     MonitorRestart,
     MonitorStatus,
     Wifi(WifiCommand),
+    ServiceControl(ServiceControlCommand),
     Clashapi(Vec<String>),
 }
 
@@ -57,6 +58,13 @@ pub(crate) enum CnipCommand {
 #[derive(Debug)]
 pub(crate) enum WifiCommand {
     Apply,
+}
+
+#[derive(Debug)]
+pub(crate) enum ServiceControlCommand {
+    Apply(PathBuf),
+    Event(crate::service_control::ServiceControlEvent),
+    Status,
 }
 
 #[derive(Debug)]
@@ -345,6 +353,10 @@ enum RawCommand {
         #[command(subcommand)]
         command: RawWifiCommand,
     },
+    ServiceControl {
+        #[command(subcommand)]
+        command: RawServiceControlCommand,
+    },
     Clashapi {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -404,6 +416,38 @@ enum RawMonitorCommand {
 #[command(rename_all = "kebab-case")]
 enum RawWifiCommand {
     Apply,
+}
+
+#[derive(Debug, Subcommand)]
+#[command(rename_all = "kebab-case")]
+enum RawServiceControlCommand {
+    /// Validate, normalize and atomically save a JSON settings document.
+    Apply {
+        #[arg(value_name = "JSON_FILE")]
+        file: PathBuf,
+    },
+    /// Dispatch one event emitted by the Android host application.
+    Event {
+        #[arg(value_enum, value_name = "EVENT")]
+        event: ServiceControlEventArg,
+        #[arg(long, value_name = "SSID")]
+        ssid: Option<String>,
+        #[arg(long, value_name = "BSSID")]
+        bssid: Option<String>,
+    },
+    /// Show persisted policy and actual core state.
+    Status,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+#[value(rename_all = "kebab-case")]
+enum ServiceControlEventArg {
+    WifiConnected,
+    WifiDisconnected,
+    DeviceLocked,
+    DeviceUnlocked,
+    ScheduleStart,
+    ScheduleStop,
 }
 
 pub(crate) fn parse_args(args: Vec<String>) -> Result<Cli> {
@@ -533,6 +577,7 @@ impl RawCommand {
                 None => Command::Monitor,
             },
             Self::NetworkMatch { command } => Command::Wifi(command.into()),
+            Self::ServiceControl { command } => Command::ServiceControl(command.into()),
             Self::Clashapi { args } => Command::Clashapi(args),
         })
     }
@@ -593,6 +638,26 @@ impl From<RawWifiCommand> for WifiCommand {
     fn from(value: RawWifiCommand) -> Self {
         match value {
             RawWifiCommand::Apply => Self::Apply,
+        }
+    }
+}
+
+impl From<RawServiceControlCommand> for ServiceControlCommand {
+    fn from(value: RawServiceControlCommand) -> Self {
+        match value {
+            RawServiceControlCommand::Apply { file } => Self::Apply(file),
+            RawServiceControlCommand::Status => Self::Status,
+            RawServiceControlCommand::Event { event, ssid, bssid } => {
+                let event = match event {
+                    ServiceControlEventArg::WifiConnected => crate::service_control::ServiceControlEvent::WifiConnected { ssid, bssid },
+                    ServiceControlEventArg::WifiDisconnected => crate::service_control::ServiceControlEvent::WifiDisconnected,
+                    ServiceControlEventArg::DeviceLocked => crate::service_control::ServiceControlEvent::DeviceLocked,
+                    ServiceControlEventArg::DeviceUnlocked => crate::service_control::ServiceControlEvent::DeviceUnlocked,
+                    ServiceControlEventArg::ScheduleStart => crate::service_control::ServiceControlEvent::ScheduleStart,
+                    ServiceControlEventArg::ScheduleStop => crate::service_control::ServiceControlEvent::ScheduleStop,
+                };
+                Self::Event(event)
+            }
         }
     }
 }
