@@ -65,6 +65,186 @@ pub async fn post_exec(
     Json(execute_shell(&state, req).await)
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ServiceControlEventRequest {
+    pub event: String,
+    pub ssid: Option<String>,
+    pub bssid: Option<String>,
+}
+
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn service_control_command(state: &BackendState, args: &str) -> String {
+    format!(
+        "{} --home {} {}",
+        shell_quote(&state.home.join("bin/boxctl").to_string_lossy()),
+        shell_quote(&state.home.to_string_lossy()),
+        args
+    )
+}
+
+pub async fn get_service_control_settings(
+    State(state): State<Arc<BackendState>>,
+) -> Result<Json<Value>, ApiError> {
+    let path = state.home.join("run/state/service_control.json");
+    let bytes = match tokio::task::spawn_blocking(move || std::fs::read(path))
+        .await
+        .map_err(|e| ApiError::internal(format!("Service Control settings read task failed: {e}")))?
+    {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Json(json!({
+                "ok": true,
+                "settings": boxctl::service_control::ServiceControlSettings::default()
+            })));
+        }
+        Err(err) => return Err(ApiError::storage(format!("read Service Control settings failed: {err}"))),
+    };
+    let settings = serde_json::from_slice::<boxctl::service_control::ServiceControlSettings>(&bytes)
+        .map_err(|e| ApiError::parse_error(format!("parse Service Control settings failed: {e}")))?;
+    Ok(Json(json!({ "ok": true, "settings": settings })))
+}
+
+pub async fn put_service_control_settings(
+    State(state): State<Arc<BackendState>>,
+    Json(settings): Json<boxctl::service_control::ServiceControlSettings>,
+) -> (StatusCode, Json<ExecResponse>) {
+    if let Err(err) = boxctl::service_control::validate_settings(&settings) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ExecResponse {
+                exit_code: 2,
+                stdout: String::new(),
+                stderr: err,
+            }),
+        );
+    }
+    let bytes = match serde_json::to_vec_pretty(&settings) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(ExecResponse {
+                    exit_code: 2,
+                    stdout: String::new(),
+                    stderr: format!("encode Service Control settings failed: {err}"),
+                }),
+            );
+        }
+    };
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let request_path = state
+        .home
+        .join("run/state")
+        .join(format!("service-control-request-{}-{nonce}.json", std::process::id()));
+    if let Err(err) = boxctl::atomic_file::write_atomic(&request_path, &bytes, None) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ExecResponse {
+                exit_code: 1,
+                stdout: String::new(),
+                stderr: format!("write Service Control request failed: {err}"),
+            }),
+        );
+    }
+    let command = service_control_command(
+        &state,
+        &format!("service-control apply {}", shell_quote(&request_path.to_string_lossy())),
+    );
+    let response = execute_shell(
+        &state,
+        ExecRequest {
+            commands: vec![command],
+            cmd: None,
+            timeout_ms: 30_000,
+        },
+    )
+    .await;
+    let _ = std::fs::remove_file(request_path);
+    let status = if response.exit_code == 0 {
+        StatusCode::OK
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    (status, Json(response))
+}
+
+pub async fn post_service_control_event(
+    State(state): State<Arc<BackendState>>,
+    Json(request): Json<ServiceControlEventRequest>,
+) -> (StatusCode, Json<ExecResponse>) {
+    let mut args = match request.event.as_str() {
+        "wifi-connected" => {
+            let mut args = String::from("service-control event wifi-connected");
+            if let Some(ssid) = request.ssid.as_deref() {
+                args.push_str(&format!(" --ssid {}", shell_quote(ssid)));
+            }
+            if let Some(bssid) = request.bssid.as_deref() {
+                args.push_str(&format!(" --bssid {}", shell_quote(bssid)));
+            }
+            args
+        }
+        "wifi-disconnected" | "device-locked" | "device-unlocked"
+        | "schedule-start" | "schedule-stop" => {
+            format!("service-control event {}", request.event)
+        }
+        other => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(ExecResponse {
+                    exit_code: 2,
+                    stdout: String::new(),
+                    stderr: format!("unsupported Service Control event: {other}"),
+                }),
+            );
+        }
+    };
+    // Keep the command string owned and quote all externally supplied values.
+    let command = service_control_command(&state, &args);
+    args.clear();
+    let response = execute_shell(
+        &state,
+        ExecRequest {
+            commands: vec![command],
+            cmd: None,
+            timeout_ms: 15_000,
+        },
+    )
+    .await;
+    let status = if response.exit_code == 0 {
+        StatusCode::OK
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    (status, Json(response))
+}
+
+pub async fn get_service_control_status(
+    State(state): State<Arc<BackendState>>,
+) -> (StatusCode, Json<ExecResponse>) {
+    let command = service_control_command(&state, "service-control status");
+    let response = execute_shell(
+        &state,
+        ExecRequest {
+            commands: vec![command],
+            cmd: None,
+            timeout_ms: 15_000,
+        },
+    )
+    .await;
+    let status = if response.exit_code == 0 {
+        StatusCode::OK
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    (status, Json(response))
+}
+
 pub async fn get_service_status(State(state): State<Arc<BackendState>>) -> Json<Value> {
     let st = state.clone();
     let res = tokio::task::spawn_blocking(move || {
