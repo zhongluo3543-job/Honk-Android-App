@@ -31,7 +31,7 @@ jobs:
           git clone --depth 1 https://github.com/Wcoom/honk-android.git /tmp/honk-upstream
           rsync -a --delete \
             --exclude='.git/' \
-            --exclude='.github/workflows/rebuild-from-upstream.yml' \
+            --exclude='.github/' \
             --exclude='PORTING-SERVICE-CONTROL.md' \
             /tmp/honk-upstream/ ./
 
