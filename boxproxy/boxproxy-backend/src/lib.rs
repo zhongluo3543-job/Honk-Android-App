@@ -539,4 +539,44 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&home);
     }
+    #[tokio::test]
+    async fn service_control_settings_api_returns_defaults_and_rejects_unknown_events() {
+        let ts = boxctl::clashapi_history::now_ms();
+        let home = std::env::temp_dir().join(format!("boxproxy-service-control-api-{ts}"));
+        let token = BackendConfig::generate_token();
+        let handle = start_backend(BackendConfig {
+            home: home.clone(),
+            bind_addr: "127.0.0.1:0".parse().unwrap(),
+            token: token.clone(),
+            mode: "test-service-control".into(),
+        })
+        .await
+        .unwrap();
+
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let base = format!("http://{}", handle.addr);
+        let settings: serde_json::Value = client
+            .get(format!("{base}/api/v1/service-control/settings"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(settings["ok"], true);
+        assert_eq!(settings["settings"]["enabled"], false);
+
+        let invalid = client
+            .post(format!("{base}/api/v1/service-control/event"))
+            .bearer_auth(&token)
+            .json(&serde_json::json!({ "event": "not-a-real-event" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(invalid.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
 }
