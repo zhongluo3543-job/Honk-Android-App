@@ -89,6 +89,20 @@ public final class RustBackendClient {
         }
     }
 
+    /** Start or reconcile the independent supervisor without starting honk-core. */
+    public static void ensureServiceControlSupervisor() {
+        String home = boxHomeDir;
+        if (home == null || home.length() == 0) {
+            home = "/data/user/0/com.boxproxy.honk/files/box";
+        }
+        String command = "\"" + home + "/bin/boxctl\" --home \"" + home + "\" monitor";
+        String[] result = exec(Collections.singletonList(command), 15000);
+        if (result == null || result.length < 3 || parseIntOr(result[2], 1) != 0) {
+            Log.w(TAG, "Unable to start Service Control supervisor"
+                    + (result != null && result.length > 1 ? ": " + result[1] : ""));
+        }
+    }
+
     /** Dispatch a validated Android-originated event to the root-owned boxctl supervisor. */
     public static void dispatchServiceControlEvent(String event) {
         if (!"device-locked".equals(event) && !"device-unlocked".equals(event)) {
