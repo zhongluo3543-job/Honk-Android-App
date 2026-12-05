@@ -4,6 +4,8 @@
 //! process supervision are separate concerns; a network observation must never
 //! directly own the Honk process lifecycle.
 use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
 
 const MAX_MATCH_ENTRIES: usize = 64;
 
@@ -67,6 +69,62 @@ pub enum DesiredServiceState {
     Start,
     Stop,
     Unchanged,
+}
+
+const SETTINGS_FILE: &str = "service_control.json";
+
+/// Load the last atomically-published Service Control policy.
+pub fn load_settings(config: &crate::config::Config) -> crate::Result<ServiceControlSettings> {
+    let path = config.paths.state.join(SETTINGS_FILE);
+    match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice::<ServiceControlSettings>(&bytes)
+            .map(ServiceControlSettings::normalized)
+            .map_err(|err| format!("parse Service Control settings {} failed: {err}", path.display())),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(ServiceControlSettings::default()),
+        Err(err) => Err(format!("read Service Control settings {} failed: {err}", path.display())),
+    }
+}
+
+/// Persist a normalized policy using an atomic rename so event handlers never
+/// observe a partially-written settings document.
+pub fn save_settings(
+    config: &crate::config::Config,
+    settings: &ServiceControlSettings,
+) -> crate::Result<()> {
+    let path: PathBuf = config.paths.state.join(SETTINGS_FILE);
+    fs::create_dir_all(&config.paths.state)
+        .map_err(|err| format!("create Service Control state directory failed: {err}"))?;
+    let normalized = settings.clone().normalized();
+    let bytes = serde_json::to_vec_pretty(&normalized)
+        .map_err(|err| format!("encode Service Control settings failed: {err}"))?;
+    crate::atomic_file::write_atomic(&path, &bytes, None)
+        .map_err(|err| format!("save Service Control settings {} failed: {err}", path.display()))
+}
+
+/// Evaluate one Android-originated event and reconcile the real Honk/BoxProxy
+/// process state through the shared serialized lifecycle controller.
+pub fn dispatch_event(
+    config: &crate::config::Config,
+    runner: &crate::exec::Runner,
+    event: ServiceControlEvent,
+) -> crate::Result<DesiredServiceState> {
+    let settings = load_settings(config)?;
+    let desired = settings.evaluate(&event);
+    crate::control::apply_service_control_intent(config, runner, desired)?;
+    Ok(desired)
+}
+
+/// Report persisted policy and actual core state; the latter is never inferred
+/// from the last requested action.
+pub fn status(config: &crate::config::Config, runner: &crate::exec::Runner) -> crate::Result<()> {
+    let settings = load_settings(config)?;
+    let running = crate::service::is_running(config, runner);
+    println!("service control: {}", if settings.enabled { "enabled" } else { "disabled" });
+    println!("honk core: {}", if running { "running" } else { "stopped" });
+    println!("wifi rules: {}", if settings.wifi.enabled { "enabled" } else { "disabled" });
+    println!("schedule: {}", if settings.schedule.enabled { "enabled" } else { "disabled" });
+    println!("keyguard: {}", if settings.keyguard.enabled { "enabled" } else { "disabled" });
+    Ok(())
 }
 
 impl ServiceControlSettings {
