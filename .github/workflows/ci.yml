@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [clean-rebuild-service-control]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-hygiene:
+    name: Shell Scripts, Line Endings & Patch Integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check bash syntax of build and helper scripts
+        run: |
+          bash -n build.sh build-boxctl.sh build-boxproxy-apk.sh vtest.sh setup-cgroup.sh skill/honk-android/scripts/deploy_honk_android.sh
+      - name: Ensure shell scripts and WebUI NOTICE use LF line endings
+        run: |
+          for f in build.sh build-boxctl.sh build-boxproxy-apk.sh vtest.sh setup-cgroup.sh skill/honk-android/scripts/deploy_honk_android.sh webui/NOTICE; do
+            if grep -q $'\r' "$f"; then
+              echo "CRLF detected in $f" >&2
+              exit 1
+            fi
+          done
+      - name: Verify patches match current source trees
+        run: |
+          git apply --directory=boxproxy -R --check patches/boxctl-honk.patch
+          git apply --directory=src -R --check patches/honk-android.patch
+
+  rust-core-tests:
+    name: Honk Core & Common Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src -> target
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake clang libclang-dev
+      - name: Read geo asset pins
+        id: geo-pins
+        run: |
+          set -euo pipefail
+          source src/.github/ci/pins.env
+          echo "key=$GEOSITE_SHA256-$GEOIP_SHA256" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/geo-assets
+          key: geo-${{ steps.geo-pins.outputs.key }}
+      - name: Install geo assets for geosite/geoip tests
+        run: |
+          set -euo pipefail
+          source src/.github/ci/pins.env
+          geo_dir="$RUNNER_TEMP/geo-assets"
+          mkdir -p "$geo_dir"
+          if [ ! -f "$geo_dir/geosite.dat" ]; then
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$geo_dir/geosite.dat" \
+              "https://github.com/v2fly/domain-list-community/releases/download/$GEOSITE_TAG/dlc.dat"
+          fi
+          if [ ! -f "$geo_dir/geoip.dat" ]; then
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$geo_dir/geoip.dat" \
+              "https://github.com/v2fly/geoip/releases/download/$GEOIP_TAG/geoip.dat"
+          fi
+          echo "$GEOSITE_SHA256  $geo_dir/geosite.dat" | sha256sum -c -
+          echo "$GEOIP_SHA256  $geo_dir/geoip.dat" | sha256sum -c -
+          sudo install -D -m 0644 "$geo_dir/geosite.dat" /etc/dae/geosite.dat
+          sudo install -D -m 0644 "$geo_dir/geoip.dat" /etc/dae/geoip.dat
+      - name: Run honk-ebpf-common, honk-config, honk-outbound & honk-core unit tests
+        working-directory: src
+        run: |
+          cargo test -p honk-ebpf-common -p honk-config -p honk-outbound
+          cargo test -p honk-core --lib
+
+  boxproxy-rust:
+    name: BoxProxy Rust Workspace Tests & Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: boxproxy -> target
+      - name: Test and lint boxproxy workspace
+        working-directory: boxproxy
+        run: |
+          cargo test --workspace
+          cargo clippy --workspace --all-targets -- -D warnings
+
+  webui-checks:
+    name: WebUI NOTICE & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: webui/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: webui/pnpm-lock.yaml
+      - name: Install dependencies and run NOTICE tests
+        working-directory: webui
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm vitest run tools/notices.test.mjs
