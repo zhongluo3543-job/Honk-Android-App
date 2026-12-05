@@ -1,0 +1,309 @@
+//! REST & WebSocket management endpoints for decoupled `boxproxy-backend`.
+//! All SQLite and filesystem calls are offloaded to `tokio::task::spawn_blocking`.
+
+use crate::error::ApiError;
+use crate::exec_engine::{execute_shell, probe_root_available, ExecRequest, ExecResponse};
+use crate::state::{BackendState, CustomClashOverride, RuntimeProfileDto};
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Path as AxumPath, Query, State,
+    },
+    http::StatusCode,
+    response::IntoResponse,
+    Json,
+};
+use boxctl::clashapi_history::{clear_tables, prune_older_than, query_snapshot, SnapshotRequest};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+const ALL_7_CORES: [(&str, &str, &[&str]); 7] = [
+    ("mihomo", "Mihomo", &[".yaml", ".yml"]),
+    ("meow", "Meow", &[".yaml", ".yml"]),
+    ("sing-box", "sing-box", &[".json", ".jsonc", ".yaml", ".yml"]),
+    ("xray", "Xray", &[".json"]),
+    ("v2fly", "V2Fly", &[".json"]),
+    ("hysteria", "Hysteria", &[".yaml", ".yml"]),
+    ("honk", "Honk", &[".dae"]),
+];
+
+#[derive(Serialize)]
+pub struct HealthResponse {
+    pub ok: bool,
+    pub version: &'static str,
+    pub mode: String,
+    pub root_available: bool,
+    pub box_home: String,
+    pub active_core: String,
+    pub running: bool,
+    pub pid: Option<u32>,
+}
+
+pub async fn get_health(State(state): State<Arc<BackendState>>) -> Json<HealthResponse> {
+    let st = state.clone();
+    let (prof, pid) = tokio::task::spawn_blocking(move || (st.read_profile(), st.read_running_pid()))
+        .await
+        .unwrap_or_else(|_| (RuntimeProfileDto::default(), None));
+    let root = probe_root_available().await;
+    Json(HealthResponse {
+        ok: true,
+        version: "26.11.30-rust-split",
+        mode: state.mode.clone(),
+        root_available: root,
+        box_home: state.home.to_string_lossy().to_string(),
+        active_core: prof.core_name,
+        running: pid.is_some(),
+        pid,
+    })
+}
+
+pub async fn post_exec(
+    State(state): State<Arc<BackendState>>,
+    Json(req): Json<ExecRequest>,
+) -> Json<ExecResponse> {
+    Json(execute_shell(&state, req).await)
+}
+
+pub async fn get_service_status(State(state): State<Arc<BackendState>>) -> Json<Value> {
+    let st = state.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let prof = st.read_profile();
+        let pid = st.read_running_pid();
+        json!({
+            "running": pid.is_some(),
+            "pid": pid,
+            "core_name": prof.core_name,
+            "mode": prof.mode,
+            "config_name": prof.config_name,
+            "boxctl_present": st.home.join("bin/boxctl").is_file(),
+            "boxbpf_present": st.home.join("bin/boxbpf").is_file(),
+            "backend_mode": st.mode,
+        })
+    })
+    .await
+    .unwrap_or_else(|_| json!({ "running": false }));
+    Json(res)
+}
+
+pub async fn post_service_action(
+    State(state): State<Arc<BackendState>>,
+    AxumPath(action): AxumPath<String>,
+) -> (StatusCode, Json<ExecResponse>) {
+    let sub = match action.as_str() {
+        "up" | "start" => "up",
+        "down" | "stop" => "down",
+        "restart" => "restart",
+        "reload" | "renew" => "mode renew",
+        "monitor" => "monitor",
+        "config-sync" => "config sync",
+        "status" => "status",
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(ExecResponse {
+                    exit_code: 2,
+                    stdout: String::new(),
+                    stderr: format!("unsupported service action: {action}"),
+                }),
+            );
+        }
+    };
+    let boxctl = state.home.join("bin/boxctl");
+    let db = state.db_path();
+    let cmd = format!("'{}' --db '{}' {}", boxctl.display(), db.display(), sub);
+    let res = execute_shell(
+        &state,
+        ExecRequest {
+            commands: vec![cmd],
+            cmd: None,
+            timeout_ms: 60_000,
+        },
+    )
+    .await;
+    let code = if res.exit_code == 0 {
+        StatusCode::OK
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    (code, Json(res))
+}
+
+pub async fn list_cores(State(state): State<Arc<BackendState>>) -> Json<Value> {
+    let st = state.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let prof = st.read_profile();
+        let cores: Vec<Value> = ALL_7_CORES
+            .iter()
+            .map(|(name, display, exts)| {
+                let bin = st.home.join("bin").join(name);
+                let meta = std::fs::metadata(&bin).ok();
+                json!({
+                    "name": name,
+                    "display_name": display,
+                    "extensions": exts,
+                    "installed": meta.as_ref().map(|m| m.is_file() && m.len() > 0).unwrap_or(false),
+                    "size_bytes": meta.map(|m| m.len()).unwrap_or(0),
+                    "active": prof.core_name == *name,
+                    "binary_path": bin.to_string_lossy(),
+                })
+            })
+            .collect();
+        json!({ "cores": cores })
+    })
+    .await
+    .unwrap_or_else(|_| json!({ "cores": [] }));
+    Json(res)
+}
+
+pub async fn get_profile(State(state): State<Arc<BackendState>>) -> Json<RuntimeProfileDto> {
+    let st = state.clone();
+    let prof = tokio::task::spawn_blocking(move || st.read_profile())
+        .await
+        .unwrap_or_default();
+    Json(prof)
+}
+
+pub async fn put_clash_override(
+    State(state): State<Arc<BackendState>>,
+    Json(ov): Json<CustomClashOverride>,
+) -> Json<Value> {
+    let mut guard = state.custom_clash.write().await;
+    *guard = if ov.enabled { Some(ov) } else { None };
+    Json(json!({ "ok": true }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HistoryQuery {
+    pub dimension: Option<String>,
+    pub window: Option<String>,
+    pub limit: Option<usize>,
+    pub sort: Option<String>,
+    pub descending: Option<bool>,
+}
+
+fn to_snapshot_req(q: HistoryQuery) -> SnapshotRequest {
+    SnapshotRequest {
+        dimension: q.dimension.unwrap_or_else(|| "outbound".into()),
+        window: q.window.unwrap_or_else(|| "30m".into()),
+        limit: q.limit.unwrap_or(10),
+        sort: q.sort.unwrap_or_else(|| "download".into()),
+        descending: q.descending.unwrap_or(true),
+    }
+}
+
+pub async fn get_history_snapshot(
+    State(state): State<Arc<BackendState>>,
+    Query(q): Query<HistoryQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let db = state.db_path();
+    let req = to_snapshot_req(q);
+    let snap = tokio::task::spawn_blocking(move || query_snapshot(&db, &req))
+        .await
+        .map_err(|e| ApiError::internal(format!("history query task failed: {e}")))?
+        .map_err(ApiError::storage)?;
+    Ok(Json(serde_json::to_value(snap).unwrap_or_else(|_| json!({}))))
+}
+
+pub async fn get_history_summary(
+    State(state): State<Arc<BackendState>>,
+    Query(q): Query<HistoryQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let db = state.db_path();
+    let req = to_snapshot_req(q);
+    let snap = tokio::task::spawn_blocking(move || query_snapshot(&db, &req))
+        .await
+        .map_err(|e| ApiError::internal(format!("history summary task failed: {e}")))?
+        .map_err(ApiError::storage)?;
+    Ok(Json(json!({ "ok": true, "summary": snap.summary })))
+}
+
+pub async fn get_history_series(
+    State(state): State<Arc<BackendState>>,
+    Query(q): Query<HistoryQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let db = state.db_path();
+    let req = to_snapshot_req(q);
+    let snap = tokio::task::spawn_blocking(move || query_snapshot(&db, &req))
+        .await
+        .map_err(|e| ApiError::internal(format!("history series task failed: {e}")))?
+        .map_err(ApiError::storage)?;
+    Ok(Json(json!({ "ok": true, "traffic": snap.traffic })))
+}
+
+pub async fn get_history_top(
+    State(state): State<Arc<BackendState>>,
+    Query(q): Query<HistoryQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let db = state.db_path();
+    let req = to_snapshot_req(q);
+    let snap = tokio::task::spawn_blocking(move || query_snapshot(&db, &req))
+        .await
+        .map_err(|e| ApiError::internal(format!("history top task failed: {e}")))?
+        .map_err(ApiError::storage)?;
+    Ok(Json(json!({ "ok": true, "top": snap.top })))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct HistoryPruneRequest {
+    #[serde(default = "default_prune_hours")]
+    pub max_age_hours: i64,
+}
+
+fn default_prune_hours() -> i64 {
+    168 // 7 days
+}
+
+pub async fn post_history_prune(
+    State(state): State<Arc<BackendState>>,
+    Json(req): Json<HistoryPruneRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let db = state.db_path();
+    let age_ms = req.max_age_hours.clamp(1, 24 * 365) * 3_600_000;
+    let stats = tokio::task::spawn_blocking(move || prune_older_than(&db, age_ms))
+        .await
+        .map_err(|e| ApiError::internal(format!("history prune task failed: {e}")))?
+        .map_err(ApiError::storage)?;
+    Ok(Json(json!({ "ok": true, "pruned": stats })))
+}
+
+pub async fn post_history_clear(
+    State(state): State<Arc<BackendState>>,
+) -> Result<Json<Value>, ApiError> {
+    let db = state.db_path();
+    tokio::task::spawn_blocking(move || clear_tables(&db))
+        .await
+        .map_err(|e| ApiError::internal(format!("history clear task failed: {e}")))?
+        .map_err(ApiError::storage)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn ws_telemetry(
+    State(state): State<Arc<BackendState>>,
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| serve_telemetry(socket, state))
+}
+
+async fn serve_telemetry(mut socket: WebSocket, state: Arc<BackendState>) {
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+    loop {
+        interval.tick().await;
+        let st = state.clone();
+        let (prof, pid) =
+            tokio::task::spawn_blocking(move || (st.read_profile(), st.read_running_pid()))
+                .await
+                .unwrap_or_else(|_| (RuntimeProfileDto::default(), None));
+        let msg = json!({
+            "ts_ms": boxctl::clashapi_history::now_ms(),
+            "running": pid.is_some(),
+            "pid": pid,
+            "core_name": prof.core_name,
+            "mode": prof.mode,
+        })
+        .to_string();
+        if socket.send(Message::Text(msg.into())).await.is_err() {
+            break;
+        }
+    }
+}

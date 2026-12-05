@@ -1,0 +1,57 @@
+# Contributor: Zakkaus <zakk@gentoozh.org>
+# Maintainer: Zakkaus <zakk@gentoozh.org>
+pkgname=doona
+pkgver=0.1.0_rc8
+pkgrel=0
+_pkgver=${pkgver/_beta/-beta.}
+_pkgver=${_pkgver/_rc/-rc.}
+pkgdesc="Web UI for the daeuniverse engines"
+url="https://github.com/Zakkaus/doona"
+arch="noarch"
+license="AGPL-3.0-only AND GPL-3.0-only AND 0BSD AND Apache-2.0 AND BSD-3-Clause AND ISC AND MIT AND CC-BY-3.0 AND CC-BY-4.0 AND CC-BY-SA-4.0 AND CC0-1.0 AND LicenseRef-GitHub-Logos"
+subpackages="$pkgname-doc $pkgname-fonts:_fonts $pkgname-precompressed:_precompressed"
+source="$url/releases/download/v$_pkgver/$pkgname-$_pkgver.tar.gz
+	$url/releases/download/v$_pkgver/$pkgname-fonts-$_pkgver.tar.gz
+	$url/releases/download/v$_pkgver/$pkgname-precompressed-$_pkgver.tar.gz
+	"
+options="!check" # static files
+builddir="$srcdir"
+
+# The archives hold their files at the root: unpack each into its own directory.
+unpack() {
+	mkdir -p "$srcdir"/web "$srcdir"/fonts "$srcdir"/precompressed
+	tar -xzf "$srcdir"/$pkgname-$_pkgver.tar.gz -C "$srcdir"/web
+	tar -xzf "$srcdir"/$pkgname-fonts-$_pkgver.tar.gz -C "$srcdir"/fonts
+	tar -xzf "$srcdir"/$pkgname-precompressed-$_pkgver.tar.gz -C "$srcdir"/precompressed
+}
+
+package() {
+	mkdir -p "$pkgdir"/usr/share/doona
+	cp -a "$srcdir"/web/. "$pkgdir"/usr/share/doona/
+	rm -rf "$pkgdir"/usr/share/doona/LICENSE "$pkgdir"/usr/share/doona/LICENSES "$pkgdir"/usr/share/doona/NOTICE "$pkgdir"/usr/share/doona/*.md
+	install -Dm644 "$srcdir"/web/NOTICE -t "$pkgdir"/usr/share/doc/$pkgname/
+	install -Dm644 "$srcdir"/web/LICENSE -t "$pkgdir"/usr/share/licenses/$pkgname/
+	install -Dm644 "$srcdir"/web/LICENSES/*.txt -t "$pkgdir"/usr/share/licenses/$pkgname/
+	cp -a "$srcdir"/fonts/fonts "$pkgdir"/usr/share/doona/
+}
+
+_fonts() {
+	pkgdesc="Noto Sans TC/SC for doona"
+	license="OFL-1.1"
+	depends="$pkgname=$pkgver-r$pkgrel"
+	amove usr/share/doona/fonts
+}
+
+# amove cannot select the .br and .gz files across the tree, so they come from their own archive.
+_precompressed() {
+	pkgdesc="Brotli and gzip copies of doona's text assets"
+	depends="$pkgname=$pkgver-r$pkgrel"
+	mkdir -p "$subpkgdir"/usr/share/doona
+	cp -a "$srcdir"/precompressed/. "$subpkgdir"/usr/share/doona/
+}
+
+sha512sums="
+6b68fa67b2e558e163f664aca6a88d72fe9d6d669c9fe649cada41ae4984dc930e54527a6bd82d93964f4e7a451649ac26d71db287cb82b61dea4118a728577a  doona-0.1.0-rc.8.tar.gz
+3f5b2af24d3afadb2566533e622495a4b9863a93adeef02f7c796ca62eeae47492c7c53039a85b6c2ec0bef6c5be13d7c9a7f5072f9223192bd996958afc0a4c  doona-fonts-0.1.0-rc.8.tar.gz
+42993b5caf8c01d9e6a4f60b4648ec923a3917cc70a13a78f05f03027284bdd10a8681982e6c4fa0d8cef4f921a798c01e92a85f0b95dd5608a08ccb17dfe220  doona-precompressed-0.1.0-rc.8.tar.gz
+"
