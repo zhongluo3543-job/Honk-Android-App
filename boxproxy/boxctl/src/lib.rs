@@ -75,7 +75,10 @@ pub fn run_args(args: Vec<String>) -> Result<()> {
                 .map_err(|err| format!("read Service Control settings {} failed: {err}", path.display()))?;
             let settings = serde_json::from_slice::<service_control::ServiceControlSettings>(&bytes)
                 .map_err(|err| format!("parse Service Control settings {} failed: {err}", path.display()))?;
-            service_control::save_settings(&cfg, &settings)
+            service_control::save_settings(&cfg, &settings)?;
+            // Start/stop the independent supervisor according to the newly
+            // persisted policy; it is intentionally not tied to core state.
+            monitor::run(&cfg, &runner)
         }
         cli::Command::ServiceControl(cli::ServiceControlCommand::Event(event)) => {
             let desired = service_control::dispatch_event(&cfg, &runner, event)?;
@@ -83,7 +86,8 @@ pub fn run_args(args: Vec<String>) -> Result<()> {
             Ok(())
         }
         cli::Command::ServiceControl(cli::ServiceControlCommand::Status) => {
-            service_control::status(&cfg, &runner)
+            service_control::status(&cfg, &runner)?;
+            monitor::status(&cfg)
         }
         cli::Command::Clashapi(args) => clashapi_history::handle_cli(&cfg.paths.db, &args),
     }
