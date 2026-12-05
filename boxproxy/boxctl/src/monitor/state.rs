@@ -19,10 +19,11 @@ pub(super) fn wifi_connection_state_matches(config: &Config, observation: &WifiO
 
 pub(super) fn wifi_state_key(observation: &WifiObservation) -> String {
     format!(
-        "connected={}|ssid={}|bssid={}|ip={}",
+        "connected={}|ssid={}|bssid={}|iface={}|ip={}",
         observation.connected,
         observation.ssid,
         observation.bssid,
+        observation.iface,
         observation.ip.as_deref().unwrap_or("")
     )
 }
