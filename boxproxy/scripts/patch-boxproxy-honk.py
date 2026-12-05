@@ -37,6 +37,37 @@ def verify_honk_identity(decoded_dir: Path) -> None:
     print("[patch] Verified com.boxproxy.honk identity, manifest, resources & boot script intact")
 
 
+def patch_service_control_boot_receiver(decoded_dir: Path) -> None:
+    path = decoded_dir / "AndroidManifest.xml"
+    manifest = path.read_text(encoding="utf-8")
+
+    permission = '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />'
+    if "android.permission.RECEIVE_BOOT_COMPLETED" not in manifest:
+        app_match = re.search(r"<application\\b", manifest)
+        if not app_match:
+            raise RuntimeError("Could not locate <application> in AndroidManifest.xml")
+        manifest = manifest[: app_match.start()] + permission + "\\n    " + manifest[app_match.start() :]
+
+    receiver_name = "com.box.rust.ServiceControlBootReceiver"
+    if receiver_name not in manifest:
+        receiver = """    <receiver
+        android:name="com.box.rust.ServiceControlBootReceiver"
+        android:enabled="true"
+        android:exported="false">
+        <intent-filter>
+            <action android:name="android.intent.action.BOOT_COMPLETED" />
+        </intent-filter>
+    </receiver>
+"""
+        app_close = manifest.rfind("</application>")
+        if app_close < 0:
+            raise RuntimeError("Could not locate </application> in AndroidManifest.xml")
+        manifest = manifest[:app_close] + receiver + manifest[app_close:]
+
+    path.write_text(manifest, encoding="utf-8")
+    print("[patch] AndroidManifest.xml: registered boot receiver for independent Service Control supervisor")
+
+
 def patch_apktool_yml_and_profiles(decoded_dir: Path) -> None:
     dexopt_dir = decoded_dir / "assets/dexopt"
     for prof in ("baseline.prof", "baseline.profm"):
@@ -568,6 +599,7 @@ def main() -> int:
         return 1
 
     verify_honk_identity(decoded_dir)
+    patch_service_control_boot_receiver(decoded_dir)
     patch_apktool_yml_and_profiles(decoded_dir)
     patch_app_application(decoded_dir)
     patch_t76_exec(decoded_dir)
@@ -576,7 +608,7 @@ def main() -> int:
     patch_na6_config_and_rule_providers(decoded_dir)
     patch_e52_subscription_userinfo(decoded_dir)
     patch_lf0_sha256(decoded_dir)
-    print("[patch] All 9 surgical non-UI Smali patches applied to com.boxproxy.honk successfully.")
+    print("[patch] Service Control boot receiver and all 9 non-UI backend Smali patches applied successfully.")
     return 0
 
 
