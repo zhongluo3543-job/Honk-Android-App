@@ -21,11 +21,36 @@ pub(super) fn run_ip_monitor_once(config: &Config, runner: &Runner) -> Result<()
     let mut iface_cache: Option<String> = None;
 
     reconcile_network_state(config, runner, &mut live, &mut iface_cache);
+    let mut last_schedule_minute = None;
 
-    while let Ok(event) = rx.recv() {
-        event?;
-        wait_for_network_event_quiet(&rx)?;
-        reconcile_network_state(config, runner, &mut live, &mut iface_cache);
+    loop {
+        match rx.recv_timeout(Duration::from_secs(1)) {
+            Ok(event) => {
+                event?;
+                wait_for_network_event_quiet(&rx)?;
+                reconcile_network_state(config, runner, &mut live, &mut iface_cache);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+
+        let live_config = live.get(config);
+        if let Some((minute, event)) =
+            crate::service_control::scheduled_event_for_minute(live_config)
+        {
+            if last_schedule_minute != Some(minute) {
+                last_schedule_minute = Some(minute);
+                if let Err(err) =
+                    crate::service_control::dispatch_event(live_config, runner, event)
+                {
+                    logger::warn_key(
+                        live_config,
+                        LogKey::NetworkRecalcFailed,
+                        &[arg("error", err)],
+                    );
+                }
+            }
+        }
     }
 
     let _ = reader_handle.join();
