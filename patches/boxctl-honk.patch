@@ -2438,7 +2438,7 @@ diff --git a/boxctl/src/control.rs b/boxctl/src/control.rs
 index 0000000..0000000 100644
 --- a/boxctl/src/control.rs
 +++ b/boxctl/src/control.rs
-@@ -1,207 +1,250 @@
+@@ -1,207 +1,242 @@
 -use crate::config::Config;
 -use crate::core_config;
 -use crate::exec::Runner;
@@ -2707,10 +2707,6 @@ index 0000000..0000000 100644
 +    with_operation_lock(config, || up_inner(config, runner, true))
 +}
 +
-+pub(crate) fn up_from_monitor(config: &Config, runner: &Runner) -> Result<()> {
-+    with_operation_lock(config, || up_inner(config, runner, false))
-+}
-+
 +fn up_inner(config: &Config, runner: &Runner, manage_monitor: bool) -> Result<()> {
 +    logger::info_key(config, LogKey::StartupBegin, &logger::startup_args(config));
 +    if let Err(err) = core_config::sync(config) {
@@ -2794,10 +2790,6 @@ index 0000000..0000000 100644
 +
 +pub fn down(config: &Config, runner: &Runner) -> Result<()> {
 +    with_operation_lock(config, || down_inner(config, runner, true))
-+}
-+
-+pub(crate) fn down_from_monitor(config: &Config, runner: &Runner) -> Result<()> {
-+    with_operation_lock(config, || down_inner(config, runner, false))
 +}
 +
 +fn down_inner(config: &Config, runner: &Runner, manage_monitor: bool) -> Result<()> {
@@ -4785,7 +4777,6 @@ index 0000000..0000000 100644
 +        config.clone()
 +    })
 +}
-
 diff --git a/boxctl/src/monitor/policy.rs b/boxctl/src/monitor/policy.rs
 index 0000000..0000000 100644
 --- a/boxctl/src/monitor/policy.rs
