@@ -155,6 +155,8 @@ jobs:
             $(find boxproxy/frontend-sdk/src -name "*.java" -print)
       - name: Validate APK patcher syntax
         run: python3 -m py_compile boxproxy/scripts/patch-boxproxy-honk.py
+      - name: Test Service Control boot receiver manifest patch
+        run: python3 boxproxy/scripts/test-service-control-manifest.py
 
   webui-checks:
     name: WebUI NOTICE & Unit Tests
