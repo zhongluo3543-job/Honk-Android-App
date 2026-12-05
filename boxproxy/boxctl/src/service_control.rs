@@ -171,7 +171,8 @@ fn rule_matches(rule: &WifiRule, ssid: Option<&str>, bssid: Option<&str>) -> boo
     if !has_filter { return true; }
     let ssid_match = ssid.map(|v| rule.ssids.iter().any(|x| x == v)).unwrap_or(false);
     let bssid_match = bssid.and_then(normalize_bssid)
-        .map(|v| rule.bssids.iter().any(|x| x == &v)).unwrap_or(false);
+        .map(|value| rule.bssids.iter().filter_map(|entry| normalize_bssid(entry)).any(|entry| entry == value))
+        .unwrap_or(false);
     ssid_match || bssid_match
 }
 
