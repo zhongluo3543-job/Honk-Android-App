@@ -73,6 +73,20 @@ pub enum DesiredServiceState {
 
 const SETTINGS_FILE: &str = "service_control.json";
 
+/// True when the independent Service Control supervisor should remain alive,
+/// even if the Honk core itself is stopped.
+pub fn is_enabled(config: &crate::config::Config) -> bool {
+    load_settings(config).map(|settings| settings.enabled).unwrap_or(false)
+}
+
+/// True when Wi-Fi connection observations should be translated into policy
+/// events. Legacy Network Match settings are intentionally not consulted.
+pub fn wifi_events_enabled(config: &crate::config::Config) -> bool {
+    load_settings(config)
+        .map(|settings| settings.enabled && settings.wifi.enabled)
+        .unwrap_or(false)
+}
+
 /// Load the last atomically-published Service Control policy.
 pub fn load_settings(config: &crate::config::Config) -> crate::Result<ServiceControlSettings> {
     let path = config.paths.state.join(SETTINGS_FILE);
