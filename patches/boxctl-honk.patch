@@ -1110,7 +1110,7 @@ new file mode 100644
 index 0000000..13486cb
 --- /dev/null
 +++ b/boxctl/src/lib.rs
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,75 @@
 +//! BoxProxy v274 pure-Rust runtime controller library & CLI (`boxctl`).
 +
 +pub mod atomic_file;
@@ -1127,6 +1127,7 @@ index 0000000..13486cb
 +pub mod resource;
 +pub mod rules;
 +pub mod service;
++pub mod service_control;
 +
 +pub type Result<T> = std::result::Result<T, String>;
 +
