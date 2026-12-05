@@ -1,7 +1,10 @@
 package com.box.rust;
 
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
+import android.os.Build;
 import android.os.Looper;
 import android.util.Log;
 import java.io.BufferedReader;
@@ -13,6 +16,7 @@ import java.lang.reflect.Field;
 import java.net.URI;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Collections;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -38,6 +42,7 @@ public final class RustBackendClient {
     private static volatile int proxyPort;
     private static volatile String authToken;
     private static volatile Process managedProcess;
+    private static volatile boolean keyguardReceiverRegistered;
 
     private RustBackendClient() {
     }
@@ -55,10 +60,51 @@ public final class RustBackendClient {
             appContext = app;
             File home = new File(app.getFilesDir(), "box");
             boxHomeDir = home.getAbsolutePath();
+            registerKeyguardReceiver(app);
         }
         Thread t = new Thread(new RustBackendStarter(), "boxproxy-rust-init");
         t.setDaemon(true);
         t.start();
+    }
+
+    private static void registerKeyguardReceiver(Context ctx) {
+        synchronized (LOCK) {
+            if (keyguardReceiverRegistered || ctx == null) {
+                return;
+            }
+            try {
+                IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+                filter.addAction(Intent.ACTION_USER_PRESENT);
+                ServiceControlReceiver receiver = new ServiceControlReceiver();
+                if (Build.VERSION.SDK_INT >= 33) {
+                    ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    ctx.registerReceiver(receiver, filter);
+                }
+                keyguardReceiverRegistered = true;
+                Log.i(TAG, "Service Control keyguard event bridge registered");
+            } catch (Throwable e) {
+                Log.w(TAG, "Unable to register Service Control keyguard bridge: " + e.getMessage());
+            }
+        }
+    }
+
+    /** Dispatch a validated Android-originated event to the root-owned boxctl supervisor. */
+    public static void dispatchServiceControlEvent(String event) {
+        if (!"device-locked".equals(event) && !"device-unlocked".equals(event)) {
+            return;
+        }
+        String home = boxHomeDir;
+        if (home == null || home.length() == 0) {
+            home = "/data/user/0/com.boxproxy.honk/files/box";
+        }
+        String command = "\"" + home + "/bin/boxctl\" --home \"" + home
+                + "\" service-control event " + event;
+        String[] result = exec(Collections.singletonList(command), 10000);
+        if (result == null || result.length < 3 || parseIntOr(result[2], 1) != 0) {
+            Log.w(TAG, "Service Control event failed: " + event
+                    + (result != null && result.length > 1 ? " " + result[1] : ""));
+        }
     }
 
     public static boolean ensureConnected() {
