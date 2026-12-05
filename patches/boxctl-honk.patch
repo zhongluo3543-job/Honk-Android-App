@@ -2438,7 +2438,7 @@ diff --git a/boxctl/src/control.rs b/boxctl/src/control.rs
 index 0000000..0000000 100644
 --- a/boxctl/src/control.rs
 +++ b/boxctl/src/control.rs
-@@ -1,207 +1,234 @@
+@@ -1,207 +1,247 @@
 -use crate::config::Config;
 -use crate::core_config;
 -use crate::exec::Runner;
@@ -2663,15 +2663,28 @@ index 0000000..0000000 100644
 +    operation()
 +}
 +
-+/// Apply a Service Control intent under the same operation lock as manual
-+/// start/stop/restart commands. Actual process state is checked only after the
-+/// lock is acquired, making repeated and concurrent events idempotent.
-+pub(crate) fn apply_service_control_intent(
++/// Serialize policy loading, event evaluation and lifecycle reconciliation as
++/// one operation. This prevents a stale event decision from being applied
++/// after a newer settings update or another start/stop request.
++pub(crate) fn dispatch_service_control_event(
++    config: &Config,
++    runner: &Runner,
++    event: crate::service_control::ServiceControlEvent,
++) -> Result<crate::service_control::DesiredServiceState> {
++    with_operation_lock(config, || {
++        let settings = crate::service_control::load_settings(config)?;
++        let desired = settings.evaluate(&event);
++        apply_service_control_intent_locked(config, runner, desired)?;
++        Ok(desired)
++    })
++}
++
++fn apply_service_control_intent_locked(
 +    config: &Config,
 +    runner: &Runner,
 +    desired: crate::service_control::DesiredServiceState,
 +) -> Result<bool> {
-+    with_operation_lock(config, || match desired {
++    match desired {
 +        crate::service_control::DesiredServiceState::Start => {
 +            if service::is_running(config, runner) {
 +                return Ok(false);
@@ -2687,7 +2700,7 @@ index 0000000..0000000 100644
 +            Ok(true)
 +        }
 +        crate::service_control::DesiredServiceState::Unchanged => Ok(false),
-+    })
++    }
 +}
 +
 +pub fn up(config: &Config, runner: &Runner) -> Result<()> {
@@ -2981,7 +2994,7 @@ new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/boxctl/src/service_control.rs
-@@ -0,0 +1,388 @@
+@@ -0,0 +1,387 @@
 +//! Declarative Service Control policy model ported from AsteriskBOX.
 +//!
 +//! This module deliberately contains policy only. Android event collection and
@@ -3075,15 +3088,17 @@ index 0000000..0000000
 +    config: &crate::config::Config,
 +    settings: &ServiceControlSettings,
 +) -> crate::Result<()> {
-+    let path: PathBuf = config.paths.state.join(SETTINGS_FILE);
-+    fs::create_dir_all(&config.paths.state)
-+        .map_err(|err| format!("create Service Control state directory failed: {err}"))?;
-+    validate_settings(settings)?;
-+    let normalized = settings.clone().normalized();
-+    let bytes = serde_json::to_vec_pretty(&normalized)
-+        .map_err(|err| format!("encode Service Control settings failed: {err}"))?;
-+    crate::atomic_file::write_atomic(&path, &bytes, None)
-+        .map_err(|err| format!("save Service Control settings {} failed: {err}", path.display()))
++    crate::control::with_operation_lock(config, || {
++        let path: PathBuf = config.paths.state.join(SETTINGS_FILE);
++        fs::create_dir_all(&config.paths.state)
++            .map_err(|err| format!("create Service Control state directory failed: {err}"))?;
++        validate_settings(settings)?;
++        let normalized = settings.clone().normalized();
++        let bytes = serde_json::to_vec_pretty(&normalized)
++            .map_err(|err| format!("encode Service Control settings failed: {err}"))?;
++        crate::atomic_file::write_atomic(&path, &bytes, None)
++            .map_err(|err| format!("save Service Control settings {} failed: {err}", path.display()))
++    })
 +}
 +
 +/// Match AsteriskBOX's save-time validation: a disabled master switch
@@ -3173,10 +3188,7 @@ index 0000000..0000000
 +    runner: &crate::exec::Runner,
 +    event: ServiceControlEvent,
 +) -> crate::Result<DesiredServiceState> {
-+    let settings = load_settings(config)?;
-+    let desired = settings.evaluate(&event);
-+    crate::control::apply_service_control_intent(config, runner, desired)?;
-+    Ok(desired)
++    crate::control::dispatch_service_control_event(config, runner, event)
 +}
 +
 +/// Report persisted policy and actual core state; the latter is never inferred
