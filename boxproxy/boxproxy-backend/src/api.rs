@@ -486,3 +486,14 @@ async fn serve_telemetry(mut socket: WebSocket, state: Arc<BackendState>) {
         }
     }
 }
+
+#[cfg(test)]
+mod service_control_api_tests {
+    use super::shell_quote;
+
+    #[test]
+    fn shell_quote_escapes_single_quotes_without_breaking_arguments() {
+        assert_eq!(shell_quote("Home's Wi-Fi"), "'Home'\\''s Wi-Fi'");
+        assert_eq!(shell_quote("/data/user/0/com.boxproxy.honk/files/box"), "'/data/user/0/com.boxproxy.honk/files/box'");
+    }
+}
