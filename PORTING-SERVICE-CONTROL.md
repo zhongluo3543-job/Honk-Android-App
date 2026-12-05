@@ -36,6 +36,11 @@ carried forward.
 - Android screen-off and user-present broadcasts are bridged through the
   injected frontend SDK to `boxctl service-control event device-locked` and
   `device-unlocked`.
+- A boot-completed receiver starts `boxctl monitor` without starting
+  honk-core, so enabled Service Control policies can resume after reboot.
+- The managed backend exposes authenticated settings, status and event APIs:
+  `/api/v1/service-control/settings`, `/api/v1/service-control/status`,
+  and `/api/v1/service-control/event`. These are ready for Doona UI wiring.
 - Service Control event evaluation and settings writes share the same
   lifecycle operation lock; the core's actual process state is checked before
   start/stop operations.
