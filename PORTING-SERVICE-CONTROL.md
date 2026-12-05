@@ -47,9 +47,10 @@ carried forward.
 
 ## Remaining integration work
 
-- The screen-state bridge is dynamically registered while the BoxProxy app
-  process is alive; a root-side fallback is still needed for keyguard events
-  when Android has killed the app process.
+- Keyguard events also have a root-side fallback: the supervisor polls
+  `dumpsys window policy` and `dumpsys trust` when keyguard rules are enabled.
+  The parser recognizes common AOSP state fields; OEM-specific output still
+  needs verification on the target device.
 - Doona UI still needs native settings controls and state reconciliation.
 - The current branch still needs a full ARM64 APK build and root-device
   verification. The build requires the matching original BoxProxy Honk v274
