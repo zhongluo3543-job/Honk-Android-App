@@ -215,16 +215,16 @@ impl ServiceControlSettings {
         normalize_rule(&mut self.wifi.disconnect_start);
         normalize_rule(&mut self.wifi.disconnect_stop);
         if self.wifi.connect_start.enabled && self.wifi.connect_stop.enabled {
-            self.wifi.connect_stop.enabled = false;
+            self.wifi.connect_start.enabled = false;
         }
         if self.wifi.disconnect_start.enabled && self.wifi.disconnect_stop.enabled {
-            self.wifi.disconnect_stop.enabled = false;
+            self.wifi.disconnect_start.enabled = false;
         }
         if self.keyguard.lock_start && self.keyguard.lock_stop {
-            self.keyguard.lock_stop = false;
+            self.keyguard.lock_start = false;
         }
         if self.keyguard.unlock_start && self.keyguard.unlock_stop {
-            self.keyguard.unlock_stop = false;
+            self.keyguard.unlock_start = false;
         }
         self.schedule.start_cron = self.schedule.start_cron.trim().to_owned();
         self.schedule.stop_cron = self.schedule.stop_cron.trim().to_owned();
@@ -348,8 +348,8 @@ mod tests {
         settings.wifi.connect_start.enabled = true;
         settings.wifi.connect_stop.enabled = true;
         let normalized = settings.normalized();
-        assert!(normalized.wifi.connect_start.enabled);
-        assert!(!normalized.wifi.connect_stop.enabled);
+        assert!(!normalized.wifi.connect_start.enabled);
+        assert!(normalized.wifi.connect_stop.enabled);
     }
 
     #[test]
@@ -373,6 +373,16 @@ mod tests {
         settings.wifi.connect_start.enabled = true;
         settings.wifi.connect_start.bssids = vec!["not-a-mac".into()];
         assert!(validate_settings(&settings).is_err());
+    }
+
+    #[test]
+    fn keyguard_stop_takes_priority_when_both_actions_are_enabled() {
+        let mut settings = ServiceControlSettings::default();
+        settings.keyguard.lock_start = true;
+        settings.keyguard.lock_stop = true;
+        let normalized = settings.normalized();
+        assert!(!normalized.keyguard.lock_start);
+        assert!(normalized.keyguard.lock_stop);
     }
 
     #[test]
