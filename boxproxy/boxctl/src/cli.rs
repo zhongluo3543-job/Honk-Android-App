@@ -694,3 +694,55 @@ pub(crate) fn print_version() {
     let build_time = option_env!("BOXCTL_BUILD_TIME").unwrap_or("unknown");
     println!("boxctl {} ({build_time})", env!("CARGO_PKG_VERSION"));
 }
+ 
+#[cfg(test)]
+mod service_control_cli_tests {
+    use super::{parse_args, Command, ServiceControlCommand};
+    use crate::service_control::ServiceControlEvent;
+
+    #[test]
+    fn parses_wifi_connected_event_with_network_identity() {
+        let parsed = parse_args(vec![
+            "service-control".into(),
+            "event".into(),
+            "wifi-connected".into(),
+            "--ssid".into(),
+            "HomeNet".into(),
+            "--bssid".into(),
+            "aa:bb:cc:dd:ee:ff".into(),
+        ])
+        .expect("valid Service Control event");
+        assert!(matches!(
+            parsed.command,
+            Command::ServiceControl(ServiceControlCommand::Event(
+                ServiceControlEvent::WifiConnected { ssid: Some(ssid), bssid: Some(bssid) }
+            )) if ssid == "HomeNet" && bssid == "aa:bb:cc:dd:ee:ff"
+        ));
+    }
+
+    #[test]
+    fn parses_non_network_service_control_events() {
+        let parsed = parse_args(vec![
+            "service-control".into(),
+            "event".into(),
+            "device-locked".into(),
+        ])
+        .expect("valid keyguard event");
+        assert!(matches!(
+            parsed.command,
+            Command::ServiceControl(ServiceControlCommand::Event(
+                ServiceControlEvent::DeviceLocked
+            ))
+        ));
+    }
+
+    #[test]
+    fn parses_service_control_status() {
+        let parsed = parse_args(vec!["service-control".into(), "status".into()])
+            .expect("valid Service Control status");
+        assert!(matches!(
+            parsed.command,
+            Command::ServiceControl(ServiceControlCommand::Status)
+        ));
+    }
+}
