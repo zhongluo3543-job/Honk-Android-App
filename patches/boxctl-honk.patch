@@ -2893,7 +2893,7 @@ new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/boxctl/src/lib.rs
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,97 @@
 +//! BoxProxy v274 pure-Rust runtime controller library & CLI (`boxctl`).
 +
 +pub mod atomic_file;
@@ -2972,6 +2972,9 @@ index 0000000..0000000
 +            let settings = serde_json::from_slice::<service_control::ServiceControlSettings>(&bytes)
 +                .map_err(|err| format!("parse Service Control settings {} failed: {err}", path.display()))?;
 +            service_control::save_settings(&cfg, &settings)?;
++            // Reconcile the current Wi-Fi state against the newly saved policy,
++            // even when the connection itself did not change.
++            let _ = std::fs::remove_file(cfg.paths.state.join("last_wifi_state"));
 +            // Start/stop the independent supervisor according to the newly
 +            // persisted policy; it is intentionally not tied to core state.
 +            monitor::run(&cfg, &runner)
@@ -3616,7 +3619,7 @@ diff --git a/boxctl/src/monitor.rs b/boxctl/src/monitor.rs
 index 0000000..0000000 100644
 --- a/boxctl/src/monitor.rs
 +++ b/boxctl/src/monitor.rs
-@@ -1,122 +1,102 @@
+@@ -1,122 +1,103 @@
 -use crate::config::{Config, ConfigOverrides};
 -use crate::exec::{Runner, SIGKILL, SIGTERM};
 -use crate::logger;
@@ -3750,7 +3753,8 @@ index 0000000..0000000 100644
 +use std::io::Write;
 +use std::path::PathBuf;
 +use std::process::{self, Command, Stdio};
-+use std::sync::mpsc;
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::{mpsc, Arc};
 +use std::thread;
 +use std::time::{Duration, Instant};
 +mod events;
@@ -3841,6 +3845,7 @@ index 0000000..0000000 100644
 +    println!("network monitor: {}", if running { "running" } else { "stopped" });
 +    Ok(())
 +}
+
 
 
 
@@ -4530,7 +4535,7 @@ diff --git a/boxctl/src/monitor/policy.rs b/boxctl/src/monitor/policy.rs
 index 0000000..0000000 100644
 --- a/boxctl/src/monitor/policy.rs
 +++ b/boxctl/src/monitor/policy.rs
-@@ -1,290 +1,171 @@
+@@ -1,290 +1,152 @@
 -use super::*;
 -use crate::control;
 -
@@ -4844,8 +4849,6 @@ index 0000000..0000000 100644
 +    let mut iface_cache: Option<String> = None;
 +
 +    reconcile_network_state(config, runner, &mut live, &mut iface_cache);
-+    let mut last_schedule_minute = None;
-+
 +    loop {
 +        match rx.recv_timeout(Duration::from_secs(1)) {
 +            Ok(event) => {
@@ -4857,23 +4860,6 @@ index 0000000..0000000 100644
 +            Err(mpsc::RecvTimeoutError::Disconnected) => break,
 +        }
 +
-+        let live_config = live.get(config);
-+        if let Some((minute, event)) =
-+            crate::service_control::scheduled_event_for_minute(live_config)
-+        {
-+            if last_schedule_minute != Some(minute) {
-+                last_schedule_minute = Some(minute);
-+                if let Err(err) =
-+                    crate::service_control::dispatch_event(live_config, runner, event)
-+                {
-+                    logger::warn_key(
-+                        live_config,
-+                        LogKey::NetworkRecalcFailed,
-+                        &[arg("error", err)],
-+                    );
-+                }
-+            }
-+        }
 +    }
 +
 +    let _ = reader_handle.join();
@@ -5062,7 +5048,7 @@ diff --git a/boxctl/src/monitor/watcher.rs b/boxctl/src/monitor/watcher.rs
 index 0000000..0000000 100644
 --- a/boxctl/src/monitor/watcher.rs
 +++ b/boxctl/src/monitor/watcher.rs
-@@ -1,195 +1,205 @@
+@@ -1,195 +1,240 @@
 -use super::*;
 -
 -pub(super) fn monitor_worker_requested() -> bool {
@@ -5273,6 +5259,14 @@ index 0000000..0000000 100644
 +        return Ok(());
 +    }
 +
++    let stop_scheduler = Arc::new(AtomicBool::new(false));
++    let scheduler_config = config.clone();
++    let scheduler_runner = runner.clone();
++    let scheduler_stop = Arc::clone(&stop_scheduler);
++    let scheduler_handle = thread::spawn(move || {
++        run_schedule_supervisor(scheduler_config, scheduler_runner, scheduler_stop)
++    });
++
 +    loop {
 +        match run_ip_monitor_once(config, runner) {
 +            Ok(()) => {}
@@ -5287,9 +5281,36 @@ index 0000000..0000000 100644
 +        }
 +        let live_config = load_live_config(config);
 +        if !monitor_required(&live_config, runner) {
-+            return Ok(());
++            break;
 +        }
 +        thread::sleep(Duration::from_secs(2));
++    }
++
++    stop_scheduler.store(true, Ordering::Release);
++    let _ = scheduler_handle.join();
++    Ok(())
++}
++
++fn run_schedule_supervisor(config: Config, runner: Runner, stop: Arc<AtomicBool>) {
++    let mut last_schedule_minute = None;
++    while !stop.load(Ordering::Acquire) {
++        if crate::service_control::is_enabled(&config) {
++            if let Some((minute, event)) =
++                crate::service_control::scheduled_event_for_minute(&config)
++            {
++                if last_schedule_minute != Some(minute) {
++                    match crate::service_control::dispatch_event(&config, &runner, event) {
++                        Ok(_) => last_schedule_minute = Some(minute),
++                        Err(err) => logger::warn_key(
++                            &config,
++                            LogKey::NetworkRecalcFailed,
++                            &[arg("error", err)],
++                        ),
++                    }
++                }
++            }
++        }
++        thread::sleep(Duration::from_secs(1));
 +    }
 +}
 +
