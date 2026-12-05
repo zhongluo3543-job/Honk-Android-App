@@ -1,0 +1,224 @@
+//! Declarative Service Control policy model ported from AsteriskBOX.
+//!
+//! This module deliberately contains policy only. Android event collection and
+//! process supervision are separate concerns; a network observation must never
+//! directly own the Honk process lifecycle.
+use serde::{Deserialize, Serialize};
+
+const MAX_MATCH_ENTRIES: usize = 64;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ServiceControlSettings {
+    pub enabled: bool,
+    pub schedule: ScheduleSettings,
+    pub wifi: WifiSettings,
+    pub keyguard: KeyguardSettings,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ScheduleSettings {
+    pub enabled: bool,
+    pub start_cron: String,
+    pub stop_cron: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WifiSettings {
+    pub enabled: bool,
+    pub connect_start: WifiRule,
+    pub connect_stop: WifiRule,
+    pub disconnect_start: WifiRule,
+    pub disconnect_stop: WifiRule,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WifiRule {
+    pub enabled: bool,
+    pub ssids: Vec<String>,
+    pub bssids: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct KeyguardSettings {
+    pub enabled: bool,
+    pub lock_start: bool,
+    pub lock_stop: bool,
+    pub unlock_start: bool,
+    pub unlock_stop: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServiceControlEvent {
+    WifiConnected { ssid: Option<String>, bssid: Option<String> },
+    WifiDisconnected,
+    DeviceLocked,
+    DeviceUnlocked,
+    ScheduleStart,
+    ScheduleStop,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DesiredServiceState {
+    Start,
+    Stop,
+    Unchanged,
+}
+
+impl ServiceControlSettings {
+    /// Normalize untrusted persisted settings before evaluation.
+    pub fn normalized(mut self) -> Self {
+        normalize_rule(&mut self.wifi.connect_start);
+        normalize_rule(&mut self.wifi.connect_stop);
+        normalize_rule(&mut self.wifi.disconnect_start);
+        normalize_rule(&mut self.wifi.disconnect_stop);
+        if self.wifi.connect_start.enabled && self.wifi.connect_stop.enabled {
+            self.wifi.connect_stop.enabled = false;
+        }
+        if self.wifi.disconnect_start.enabled && self.wifi.disconnect_stop.enabled {
+            self.wifi.disconnect_stop.enabled = false;
+        }
+        if self.keyguard.lock_start && self.keyguard.lock_stop {
+            self.keyguard.lock_stop = false;
+        }
+        if self.keyguard.unlock_start && self.keyguard.unlock_stop {
+            self.keyguard.unlock_stop = false;
+        }
+        self.schedule.start_cron = self.schedule.start_cron.trim().to_owned();
+        self.schedule.stop_cron = self.schedule.stop_cron.trim().to_owned();
+        self
+    }
+
+    /// Return an intent only. The supervisor must serialize it, check actual
+    /// process/datapath state, and then invoke the existing control layer.
+    pub fn evaluate(&self, event: &ServiceControlEvent) -> DesiredServiceState {
+        if !self.enabled {
+            return DesiredServiceState::Unchanged;
+        }
+        match event {
+            ServiceControlEvent::ScheduleStart => {
+                if self.schedule.enabled { DesiredServiceState::Start } else { DesiredServiceState::Unchanged }
+            }
+            ServiceControlEvent::ScheduleStop => {
+                if self.schedule.enabled { DesiredServiceState::Stop } else { DesiredServiceState::Unchanged }
+            }
+            ServiceControlEvent::DeviceLocked => keyguard_intent(&self.keyguard, self.keyguard.enabled, true),
+            ServiceControlEvent::DeviceUnlocked => keyguard_intent(&self.keyguard, self.keyguard.enabled, false),
+            ServiceControlEvent::WifiDisconnected => {
+                if !self.wifi.enabled { return DesiredServiceState::Unchanged; }
+                if self.wifi.disconnect_start.enabled { DesiredServiceState::Start }
+                else if self.wifi.disconnect_stop.enabled { DesiredServiceState::Stop }
+                else { DesiredServiceState::Unchanged }
+            }
+            ServiceControlEvent::WifiConnected { ssid, bssid } => {
+                if !self.wifi.enabled { return DesiredServiceState::Unchanged; }
+                let start = rule_matches(&self.wifi.connect_start, ssid.as_deref(), bssid.as_deref());
+                let stop = rule_matches(&self.wifi.connect_stop, ssid.as_deref(), bssid.as_deref());
+                match (start, stop) {
+                    (true, false) => DesiredServiceState::Start,
+                    (false, true) => DesiredServiceState::Stop,
+                    _ => DesiredServiceState::Unchanged,
+                }
+            }
+        }
+    }
+}
+
+fn keyguard_intent(settings: &KeyguardSettings, enabled: bool, locked: bool) -> DesiredServiceState {
+    if !enabled { return DesiredServiceState::Unchanged; }
+    let start = if locked { settings.lock_start } else { settings.unlock_start };
+    let stop = if locked { settings.lock_stop } else { settings.unlock_stop };
+    match (start, stop) {
+        (true, false) => DesiredServiceState::Start,
+        (false, true) => DesiredServiceState::Stop,
+        _ => DesiredServiceState::Unchanged,
+    }
+}
+
+fn normalize_rule(rule: &mut WifiRule) {
+    rule.ssids = rule.ssids.drain(..)
+        .filter(|v| !v.is_empty() && v.as_bytes().len() <= 32)
+        .collect::<Vec<_>>();
+    rule.ssids.sort();
+    rule.ssids.dedup();
+    rule.ssids.truncate(MAX_MATCH_ENTRIES);
+
+    rule.bssids = rule.bssids.drain(..)
+        .filter_map(|v| normalize_bssid(&v))
+        .collect::<Vec<_>>();
+    rule.bssids.sort();
+    rule.bssids.dedup();
+    rule.bssids.truncate(MAX_MATCH_ENTRIES);
+}
+
+fn normalize_bssid(value: &str) -> Option<String> {
+    let compact: String = value.chars().filter(|c| *c != ':' && *c != '-').collect();
+    if compact.len() != 12 || !compact.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(compact.as_bytes().chunks(2)
+        .map(|pair| String::from_utf8_lossy(pair).to_ascii_lowercase())
+        .collect::<Vec<_>>().join(":"))
+}
+
+fn rule_matches(rule: &WifiRule, ssid: Option<&str>, bssid: Option<&str>) -> bool {
+    if !rule.enabled { return false; }
+    let has_filter = !rule.ssids.is_empty() || !rule.bssids.is_empty();
+    if !has_filter { return true; }
+    let ssid_match = ssid.map(|v| rule.ssids.iter().any(|x| x == v)).unwrap_or(false);
+    let bssid_match = bssid.and_then(normalize_bssid)
+        .map(|v| rule.bssids.iter().any(|x| x == &v)).unwrap_or(false);
+    ssid_match || bssid_match
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disabled_master_switch_never_emits_actions() {
+        let mut settings = ServiceControlSettings::default();
+        settings.wifi.enabled = true;
+        settings.wifi.disconnect_start.enabled = true;
+        assert_eq!(settings.evaluate(&ServiceControlEvent::WifiDisconnected), DesiredServiceState::Unchanged);
+    }
+
+    #[test]
+    fn wifi_rules_match_ssid_or_normalized_bssid() {
+        let mut settings = ServiceControlSettings::default();
+        settings.enabled = true;
+        settings.wifi.enabled = true;
+        settings.wifi.connect_start.enabled = true;
+        settings.wifi.connect_start.ssids = vec!["HomeNet".into()];
+        settings.wifi.connect_start.bssids = vec!["AABBCCDDEEFF".into()];
+        let event = ServiceControlEvent::WifiConnected {
+            ssid: Some("Guest".into()),
+            bssid: Some("aa:bb:cc:dd:ee:ff".into()),
+        };
+        assert_eq!(settings.evaluate(&event), DesiredServiceState::Start);
+    }
+
+    #[test]
+    fn opposite_wifi_actions_are_exclusive_after_normalization() {
+        let mut settings = ServiceControlSettings::default();
+        settings.wifi.connect_start.enabled = true;
+        settings.wifi.connect_stop.enabled = true;
+        let normalized = settings.normalized();
+        assert!(normalized.wifi.connect_start.enabled);
+        assert!(!normalized.wifi.connect_stop.enabled);
+    }
+
+    #[test]
+    fn keyguard_start_and_stop_are_exclusive() {
+        let mut settings = ServiceControlSettings::default();
+        settings.enabled = true;
+        settings.keyguard.enabled = true;
+        settings.keyguard.lock_start = true;
+        assert_eq!(settings.evaluate(&ServiceControlEvent::DeviceLocked), DesiredServiceState::Start);
+        assert_eq!(settings.evaluate(&ServiceControlEvent::DeviceUnlocked), DesiredServiceState::Unchanged);
+    }
+}
