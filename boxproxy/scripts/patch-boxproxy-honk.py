@@ -43,10 +43,10 @@ def patch_service_control_boot_receiver(decoded_dir: Path) -> None:
 
     permission = '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />'
     if "android.permission.RECEIVE_BOOT_COMPLETED" not in manifest:
-        app_match = re.search(r"<application\\b", manifest)
+        app_match = re.search(r"<application\b", manifest)
         if not app_match:
             raise RuntimeError("Could not locate <application> in AndroidManifest.xml")
-        manifest = manifest[: app_match.start()] + permission + "\\n    " + manifest[app_match.start() :]
+        manifest = manifest[: app_match.start()] + permission + "\n    " + manifest[app_match.start() :]
 
     receiver_name = "com.box.rust.ServiceControlBootReceiver"
     if receiver_name not in manifest:
