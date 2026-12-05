@@ -191,6 +191,13 @@ pub fn wifi_events_enabled(config: &crate::config::Config) -> bool {
         .unwrap_or(false)
 }
 
+/// Enable root-side keyguard polling only when the policy actually uses it.
+pub fn keyguard_events_enabled(config: &crate::config::Config) -> bool {
+    load_settings(config)
+        .map(|settings| settings.enabled && settings.keyguard.enabled)
+        .unwrap_or(false)
+}
+
 /// Return at most one schedule event for the current local minute. Stop wins
 /// if both expressions match the same minute, avoiding contradictory actions.
 pub fn scheduled_event_for_minute(
