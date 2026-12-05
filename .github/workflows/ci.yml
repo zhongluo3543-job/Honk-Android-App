@@ -11,6 +11,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect-changes:
+    name: Detect affected components
+    runs-on: ubuntu-latest
+    outputs:
+      honk_core: ${{ steps.filter.outputs.honk_core }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check whether Honk core changed
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "honk_core=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="$BASE_SHA"
+            head="$HEAD_SHA"
+          else
+            base="$BEFORE_SHA"
+            head="$GITHUB_SHA"
+          fi
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            echo "honk_core=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$base" "$head" | grep -Eq '^(src/|patches/honk-android\\.patch$)'; then
+            echo "honk_core=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "honk_core=false" >> "$GITHUB_OUTPUT"
+          fi
+
   repo-hygiene:
     name: Shell Scripts, Line Endings & Patch Integrity
     runs-on: ubuntu-latest
@@ -33,6 +72,8 @@ jobs:
           git apply --directory=src -R --check patches/honk-android.patch
 
   rust-core-tests:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.honk_core == 'true'
     name: Honk Core & Common Unit Tests
     runs-on: ubuntu-latest
     steps:
