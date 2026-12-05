@@ -46,6 +46,12 @@ pub fn build_router(state: Arc<BackendState>) -> Router {
         .route("/api/v1/clash/override", put(api::put_clash_override))
         .route("/api/v1/service/status", get(api::get_service_status))
         .route("/api/v1/service/{action}", post(api::post_service_action))
+        .route(
+            "/api/v1/service-control/settings",
+            get(api::get_service_control_settings).put(api::put_service_control_settings),
+        )
+        .route("/api/v1/service-control/status", get(api::get_service_control_status))
+        .route("/api/v1/service-control/event", post(api::post_service_control_event))
         .route("/api/v1/cores", get(api::list_cores))
         // Runtime profile & CNIP / bypass / port / app rules
         .route(
