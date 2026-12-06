@@ -63,14 +63,45 @@ pub(super) fn running_core_pids(config: &Config) -> Vec<(String, String)> {
         pids.push((config.bin_name.clone(), pid));
     }
 
-    let names: BTreeSet<&str> = config.bin_list.iter().map(String::as_str).collect();
-    for (bin, pid) in scan_core_pids(&names) {
-        if seen.insert(pid.clone()) {
-            pids.push((bin, pid));
+    if config.bin_name == "honk" {
+        // Honk Only must be isolated from other Honk installations (for
+        // example Honk4Magisk or the original BoxProxy app). Match the exact
+        // executable path instead of the shared "honk"/"honk-core" basename.
+        for pid in scan_core_path(&config.bin_path) {
+            if seen.insert(pid.clone()) {
+                pids.push((config.bin_name.clone(), pid));
+            }
+        }
+    } else {
+        let names: BTreeSet<&str> = config.bin_list.iter().map(String::as_str).collect();
+        for (bin, pid) in scan_core_pids(&names) {
+            if seen.insert(pid.clone()) {
+                pids.push((bin, pid));
+            }
         }
     }
 
     pids
+}
+
+fn scan_core_path(expected_path: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| {
+            let pid = entry.file_name().into_string().ok()?;
+            if !pid.is_empty()
+                && pid.bytes().all(|byte| byte.is_ascii_digit())
+                && pid_matches_path(expected_path, &pid)
+            {
+                Some(pid)
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 fn scan_core_pids(names: &BTreeSet<&str>) -> Vec<(String, String)> {
@@ -140,7 +171,39 @@ pub(super) fn pid_from_file_if_core(config: &Config) -> Option<String> {
 }
 
 pub(super) fn pid_matches_core(config: &Config, pid: &str) -> bool {
-    pid_matches_bin(&config.bin_name, pid)
+    if config.bin_name == "honk" {
+        pid_matches_path(&config.bin_path, pid)
+    } else {
+        pid_matches_bin(&config.bin_name, pid)
+    }
+}
+
+fn pid_matches_path(expected_path: &Path, pid: &str) -> bool {
+    if pid.is_empty() || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
+        return false;
+    }
+    let proc_dir = Path::new("/proc").join(pid);
+    if !proc_dir.is_dir() {
+        return false;
+    }
+
+    // Prefer /proc/<pid>/exe, which identifies the running image even if
+    // argv[0] was rewritten. Fall back to argv[0] on Android kernels where
+    // readlink access is restricted.
+    if fs::read_link(proc_dir.join("exe"))
+        .ok()
+        .is_some_and(|path| path == expected_path)
+    {
+        return true;
+    }
+
+    let Ok(cmdline) = fs::read(proc_dir.join("cmdline")) else {
+        return false;
+    };
+    let Some(first_arg) = cmdline.split(|byte| *byte == 0).find(|part| !part.is_empty()) else {
+        return false;
+    };
+    Path::new(&String::from_utf8_lossy(first_arg)) == expected_path
 }
 
 pub(super) fn pid_matches_bin(bin_name: &str, pid: &str) -> bool {
