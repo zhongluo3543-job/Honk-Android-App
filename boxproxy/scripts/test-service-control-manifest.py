@@ -28,11 +28,15 @@ def main() -> None:
             encoding="utf-8",
         )
 
+        PATCHER_MODULE.patch_application_id(root)
         PATCHER_MODULE.patch_service_control_boot_receiver(root)
         PATCHER_MODULE.patch_service_control_boot_receiver(root)
         result = manifest.read_text(encoding="utf-8")
 
+        assert 'package="com.boxproxy.honk.only"' in result
+        assert 'package="com.boxproxy.honk"' not in result
         assert result.count("android.permission.RECEIVE_BOOT_COMPLETED") == 1
+        assert 'package="com.boxproxy.honk.only"' in result
         assert result.count("com.box.rust.ServiceControlBootReceiver") == 1
         assert "android.intent.action.BOOT_COMPLETED" in result
         assert result.index("android.permission.RECEIVE_BOOT_COMPLETED") < result.index("<application")
