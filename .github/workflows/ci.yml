@@ -60,7 +60,7 @@ jobs:
           bash -n build.sh build-boxctl.sh build-boxproxy-apk.sh build-incremental-boxproxy-apk.sh vtest.sh setup-cgroup.sh skill/honk-android/scripts/deploy_honk_android.sh
       - name: Ensure shell scripts and WebUI NOTICE use LF line endings
         run: |
-          for f in build.sh build-boxctl.sh build-proxy-apk.sh build-incremental-boxproxy-apk.sh vtest.sh setup-cgroup.sh skill/honk-android/scripts/deploy_honk_android.sh webui/NOTICE; do
+          for f in build.sh build-boxctl.sh build-boxproxy-apk.sh build-incremental-boxproxy-apk.sh vtest.sh setup-cgroup.sh skill/honk-android/scripts/deploy_honk_android.sh webui/NOTICE; do
             if grep -q $'\r' "$f"; then
               echo "CRLF detected in $f" >&2
               exit 1
