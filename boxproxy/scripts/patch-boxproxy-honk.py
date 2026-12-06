@@ -26,7 +26,7 @@ from pathlib import Path
 
 def verify_honk_identity(decoded_dir: Path) -> None:
     manifest = (decoded_dir / "AndroidManifest.xml").read_text(encoding="utf-8")
-    if 'package="com.boxproxy.honk"' not in manifest:
+    if 'package="com.boxproxy.honk"' not in manifest and 'package="com.boxproxy.honk.only"' not in manifest:
         raise RuntimeError(
             "Safety abort: AndroidManifest.xml package is not com.boxproxy.honk; "
             "provide the BoxProxy Honk v274 APK as UPSTREAM_APK."
@@ -42,7 +42,10 @@ def patch_application_id(decoded_dir: Path) -> None:
     manifest = path.read_text(encoding="utf-8")
     old = 'package="com.boxproxy.honk"'
     new = 'package="com.boxproxy.honk.only"'
-    if manifest.count(old) != 1:
+    if new in manifest and old not in manifest:
+        print("[patch] AndroidManifest.xml: applicationId already com.boxproxy.honk.only")
+        return
+    if manifest.count(old) != 1 or new in manifest:
         raise RuntimeError("Safety abort: expected exactly one upstream applicationId")
     path.write_text(manifest.replace(old, new, 1), encoding="utf-8")
     print("[patch] AndroidManifest.xml: applicationId changed to com.boxproxy.honk.only")
