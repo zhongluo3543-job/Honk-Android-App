@@ -26,6 +26,7 @@ pub(crate) mod providers;
 pub(crate) mod routing;
 pub(crate) mod secrets;
 mod security;
+mod service_control;
 mod server;
 mod settings;
 mod startup;
