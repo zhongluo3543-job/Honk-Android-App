@@ -78,6 +78,8 @@ jobs:
         run: |
           set -euo pipefail
           bash build.sh
+          test -d src/target/doona-embedded
+          test -d src/target/doona-embedded-lite
           CORE="src/target/aarch64-unknown-linux-musl/release/honk-core"
           test -s "$CORE"
           file "$CORE"
