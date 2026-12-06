@@ -1,0 +1,95 @@
+name: Build Honk Core (ARM64)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-honk-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-core:
+    name: Build standalone Honk Core for Android ARM64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout main source
+        uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Install Rust toolchain and ARM64 musl target
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          targets: aarch64-unknown-linux-musl
+
+      - name: Install nightly Rust source for eBPF build
+        run: rustup toolchain install nightly-2026-10-20 --profile minimal --component rust-src
+
+      - name: Install bpf-linker
+        run: |
+          set -euo pipefail
+          cargo +1.100.0 install cargo-binstall --locked
+          cargo +1.100.0 binstall bpf-linker --no-confirm --locked
+          bpf-linker --version
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake clang-18 llvm-18 libclang-dev
+          sudo ln -sf /usr/bin/llvm-ar-18 /usr/local/bin/llvm-ar-18
+
+      - name: Install Zig 0.16.0
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 5 --retry-all-errors -o zig.tar.xz https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz
+          echo "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00  zig.tar.xz" | sha256sum -c -
+          tar -xf zig.tar.xz
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.16.0" >> "$GITHUB_PATH"
+          echo "ZIG_LIB=$RUNNER_TEMP/zig-x86_64-linux-0.16.0/lib" >> "$GITHUB_ENV"
+
+      - name: Install Node.js and pnpm for embedded Doona UI
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: webui/pnpm-lock.yaml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: webui/package.json
+
+      - name: Cache Rust build outputs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src -> target
+
+      - name: Build standalone Honk Core with embedded Doona
+        env:
+          REBUILD_WEBUI: "1"
+        run: |
+          set -euo pipefail
+          bash build.sh
+          CORE="src/target/aarch64-unknown-linux-musl/release/honk-core"
+          test -s "$CORE"
+          file "$CORE"
+          mkdir -p dist
+          install -m 0755 "$CORE" dist/honk-core-android-arm64
+          sha256sum dist/honk-core-android-arm64 > dist/SHA256SUMS.txt
+          ls -lh dist/
+
+      - name: Upload standalone Core artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: honk-core-android-arm64
+          path: |
+            dist/honk-core-android-arm64
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
