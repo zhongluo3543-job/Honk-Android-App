@@ -6672,9 +6672,9 @@ index 4833b33..0ecf8c3 100644
  pub(crate) mod secrets;
  mod security;
 +mod service_control;
-     }
- }
- 
+ mod server;
+ mod settings;
+ mod startup;
 diff --git a/crates/honk-core/src/native_api/handlers.rs b/crates/honk-core/src/native_api/handlers.rs
 index 9636b07..0d6ef12 100644
 --- a/crates/honk-core/src/native_api/handlers.rs
@@ -6745,9 +6745,9 @@ index 9636b07..0d6ef12 100644
 +            ),
 +        )
 +        .route(
-     .into_response()
- }
- 
+             "/api/v1/x-honk/config/export",
+             resource(
+                 get(
 diff --git a/crates/honk-core/src/native_api/service_control.rs b/crates/honk-core/src/native_api/service_control.rs
 new file mode 100644
 index 0000000..19fa082
