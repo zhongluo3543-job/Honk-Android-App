@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Incrementally add Service Control to the published Wcoom BoxProxy Honk v1.0.13 APK.
-# Preserves its existing 9 backend Smali hooks; replaces classes2.dex with the current SDK.
+# Rebuild the Wcoom BoxProxy Honk APK with current boxctl, Honk core and embedded Doona.
+# Preserves its existing 9 backend Smali hooks and injects the build-matched Honk core asset.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -48,7 +48,23 @@ for bin in boxbpf boxctl boxproxyd; do
     file "$REL_DIR/$bin"
 done
 
-echo "=== [2/6] Compile complete frontend SDK into replacement classes2.dex ==="
+echo "=== [2/7] Build official Honk core with the patched Doona UI embedded ==="
+command -v node >/dev/null 2>&1 || { echo "ERROR: Node.js is required to build Doona" >&2; exit 1; }
+command -v pnpm >/dev/null 2>&1 || { echo "ERROR: pnpm is required to build Doona" >&2; exit 1; }
+ZIG_LIB="${ZIG_LIB:-/usr/lib/zig0.16/lib}"
+test -d "$ZIG_LIB" || { echo "ERROR: Zig 0.16 libc headers not found: $ZIG_LIB" >&2; exit 1; }
+test -x "$TOOL/aarch64-linux-musl-gcc" || { echo "ERROR: ARM64 musl C compiler wrapper missing" >&2; exit 1; }
+test -x "$TOOL/aarch64-linux-musl-g++" || { echo "ERROR: ARM64 musl C++ compiler wrapper missing" >&2; exit 1; }
+test -x /usr/bin/llvm-ar-18 || { echo "ERROR: llvm-ar-18 is required" >&2; exit 1; }
+for lib in libc++.a libc++abi.a libubsan_rt.a libcompiler_rt.a; do
+    test -s "$TOOL/lib/$lib" || { echo "ERROR: missing $TOOL/lib/$lib" >&2; exit 1; }
+done
+REBUILD_WEBUI=1 ZIG_LIB="$ZIG_LIB" bash "$ROOT/build.sh"
+HONK_CORE="$ROOT/src/target/aarch64-unknown-linux-musl/release/honk-core"
+test -s "$HONK_CORE" || { echo "ERROR: Honk core build did not produce $HONK_CORE" >&2; exit 1; }
+file "$HONK_CORE"
+
+echo "=== [3/7] Compile complete frontend SDK into replacement classes2.dex ==="
 mkdir -p "$BP/build/tools" "$BP/build/sdk-stubs" "$BP/build/sdk-classes" "$BP/build/sdk-dex"
 [ -f "$R8_JAR" ] || curl -fL --retry 3 "$R8_URL" -o "$R8_JAR"
 rm -rf "$BP/build/sdk-stubs"/* "$BP/build/sdk-classes"/* "$BP/build/sdk-dex"/*
@@ -58,20 +74,22 @@ java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 29 --output "$BP/build/sdk-
 SDK_DEX="$BP/build/sdk-dex/classes.dex"
 test -s "$SDK_DEX" || { echo "ERROR: D8 did not produce SDK classes.dex" >&2; exit 1; }
 
-echo "=== [3/6] Decode Wcoom APK and apply Service Control-only manifest patch ==="
+echo "=== [4/7] Decode Wcoom APK and apply Service Control-only manifest patch ==="
 WORK="$BP/build/incremental-apktool-work"
 rm -rf "$WORK"
 java -jar "$APKTOOL_JAR" d -f -o "$WORK" "$BASE_APK"
 python3 "$BP/scripts/patch-boxproxy-honk.py" --service-control-only "$WORK"
 
-echo "=== [4/6] Replace backend binaries without touching existing UI/hooks ==="
+echo "=== [5/7] Replace backend binaries and install the rebuilt Honk core asset ==="
 mkdir -p "$WORK/assets/boxctl/arm64-v8a" "$WORK/lib/arm64-v8a"
 cp -f "$REL_DIR/boxctl" "$WORK/assets/boxctl/arm64-v8a/boxctl"
 cp -f "$REL_DIR/boxbpf" "$WORK/assets/boxctl/arm64-v8a/boxbpf"
+cp -f "$HONK_CORE" "$WORK/assets/boxctl/arm64-v8a/honk"
+sha256sum "$HONK_CORE" | awk '{print $1}' > "$WORK/assets/boxctl/arm64-v8a/honk.sha256"
 rm -f "$WORK/assets/boxctl/arm64-v8a/boxproxyd"
 cp -f "$REL_DIR/boxproxyd" "$WORK/lib/arm64-v8a/libboxproxyd.so"
 
-echo "=== [5/6] Rebuild and replace only classes2.dex ==="
+echo "=== [6/7] Rebuild and replace only classes2.dex ==="
 mkdir -p "$BP/dist"
 UNSIGNED="$BP/build/incremental-unsigned.apk"
 ALIGNED="$BP/build/incremental-aligned.apk"
@@ -109,7 +127,7 @@ else
     rm -f "${FINAL_APK}.idsig"
 fi
 
-echo "=== [6/6] Verify APK ==="
+echo "=== [7/7] Verify APK ==="
 apksigner verify --verbose --print-certs "$FINAL_APK"
 python3 - "$FINAL_APK" <<'PYEOF'
 import sys, zipfile
@@ -119,10 +137,14 @@ with zipfile.ZipFile(p) as z:
     assert "classes2.dex" in names, "classes2.dex missing"
     assert "lib/arm64-v8a/libboxproxyd.so" in names, "managed backend missing"
     assert "assets/boxctl/arm64-v8a/boxctl" in names, "boxctl missing"
+    assert "assets/boxctl/arm64-v8a/honk" in names, "rebuilt Honk core missing"
+    assert "assets/boxctl/arm64-v8a/honk.sha256" in names, "Honk core digest marker missing"
+    digest = z.read("assets/boxctl/arm64-v8a/honk.sha256").decode().strip()
+    assert len(digest) == 64, "Honk core digest marker invalid"
     dex = z.read("classes2.dex")
-    for marker in (b"ServiceControlBootReceiver", b"ServiceControlReceiver", b"ensureServiceControlSupervisor"):
+    for marker in (b"ServiceControlBootReceiver", b"ServiceControlReceiver", b"ensureServiceControlSupervisor", b"installBundledHonkCore"):
         assert marker in dex, "SDK marker missing: " + marker.decode()
-print("[verify] DEX, backend and Service Control SDK payloads present")
+print("[verify] DEX, boxproxyd, bundled Honk core and Service Control SDK payloads present")
 PYEOF
 sha256sum "$FINAL_APK"
 ls -lh "$FINAL_APK"
