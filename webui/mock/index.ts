@@ -10,6 +10,7 @@ import {createNetwork} from './network';
 import {createRuntime} from './runtime';
 import {createGeodataState} from './geodata';
 import {createCoreUpdate} from './coreUpdate';
+import {createServiceControl} from './serviceControl';
 import {mockSessionValid, refuseWithoutSession, withPasswordAuth} from './auth';
 
 export type MockApi = Api & OperationReader;
@@ -125,7 +126,8 @@ export function createMockApi(options: MockOptions = {}): MockApi {
     options.fixtures?.inventory
   );
   const coreUpdate = createCoreUpdate(capabilities, faults);
-  let api = {...runtime.api, ...lifecycle.api, ...network.api, ...inventory.api, ...configuration.api, ...coreUpdate.api};
+  const serviceControl = createServiceControl();
+  let api = {...runtime.api, ...lifecycle.api, ...network.api, ...inventory.api, ...configuration.api, ...coreUpdate.api, ...serviceControl.api};
   if (latency) api = withLatency(api, latency);
   if (!options.signIn) return api;
   return mockSessionValid(options.session) ? withPasswordAuth(api) : refuseWithoutSession(api);
