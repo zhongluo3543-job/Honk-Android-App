@@ -25,7 +25,9 @@ export type ResourceName =
   | 'providers'
   | 'geodata'
   | 'rules'
-  | 'dnsRules';
+  | 'dnsRules'
+  | 'serviceControlSettings'
+  | 'serviceControlStatus';
 
 // The contract's Invalidates column (events.md). An operation's own changes arrive as the `runtime.updated` or
 // `generation.changed` they produce, and its waiter refetches the operation, so `operation.updated` refreshes nothing here.
@@ -45,7 +47,8 @@ export const invalidations: Record<EventKind, {now: ResourceName[] | 'all'}> = {
       'group',
       'groupProbeMembers',
       'nodes',
-      'connections'
+      'connections',
+      'serviceControlStatus'
     ]
   },
   'flow.updated': {now: ['flows', 'flow']},
