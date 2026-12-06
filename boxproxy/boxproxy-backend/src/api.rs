@@ -247,10 +247,13 @@ pub async fn get_service_control_status(
         );
     }
 
-    // Keep the CLI's human-readable output stable while exposing typed state to
-    // the Android/WebUI clients. Unknown future lines remain available in raw.
+    (StatusCode::OK, Json(service_control_status_payload(&response.stdout)))
+}
+
+fn service_control_status_payload(stdout: &str) -> Value {
+    // Preserve the CLI output for diagnostics while exposing typed state to clients.
     let mut values = std::collections::BTreeMap::<String, bool>::new();
-    for line in response.stdout.lines() {
+    for line in stdout.lines() {
         if let Some((label, value)) = line.split_once(':') {
             let enabled = match value.trim() {
                 "enabled" | "running" => Some(true),
@@ -262,16 +265,16 @@ pub async fn get_service_control_status(
             }
         }
     }
-    let status = json!({
+    json!({
         "ok": true,
         "service_control_enabled": values.get("service_control").copied().unwrap_or(false),
         "honk_core_running": values.get("honk_core").copied().unwrap_or(false),
         "wifi_rules_enabled": values.get("wifi_rules").copied().unwrap_or(false),
         "schedule_enabled": values.get("schedule").copied().unwrap_or(false),
         "keyguard_enabled": values.get("keyguard").copied().unwrap_or(false),
-        "raw": response.stdout,
-    });
-    (StatusCode::OK, Json(status))
+        "raw": stdout,
+    })
+}
 }
 
 pub async fn get_service_status(State(state): State<Arc<BackendState>>) -> Json<Value> {
@@ -519,7 +522,20 @@ async fn serve_telemetry(mut socket: WebSocket, state: Arc<BackendState>) {
 
 #[cfg(test)]
 mod service_control_api_tests {
-    use super::shell_quote;
+    use super::{service_control_status_payload, shell_quote};
+
+    #[test]
+    fn service_control_status_is_exposed_as_typed_json() {
+        let status = service_control_status_payload(
+            "service control: enabled\\nhonk core: running\\nwifi rules: disabled\\nschedule: enabled\\nkeyguard: disabled\\n",
+        );
+        assert_eq!(status["ok"], true);
+        assert_eq!(status["service_control_enabled"], true);
+        assert_eq!(status["honk_core_running"], true);
+        assert_eq!(status["wifi_rules_enabled"], false);
+        assert_eq!(status["schedule_enabled"], true);
+        assert_eq!(status["keyguard_enabled"], false);
+    }
 
     #[test]
     fn shell_quote_escapes_single_quotes_without_breaking_arguments() {
