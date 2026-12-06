@@ -69,6 +69,19 @@ public final class RustBackendClient {
         t.start();
     }
 
+    /** Resolve app paths from a boot receiver before installing the bundled core asset. */
+    static void installBundledHonkCore(Context context) {
+        if (context != null) {
+            Context app = context.getApplicationContext();
+            if (app == null) {
+                app = context;
+            }
+            appContext = app;
+            boxHomeDir = new File(app.getFilesDir(), "box").getAbsolutePath();
+        }
+        installBundledHonkCore();
+    }
+
     /** Install the build-matched Honk core asset before the backend or boot supervisor can start it. */
     static void installBundledHonkCore() {
         Context ctx = appContext;
