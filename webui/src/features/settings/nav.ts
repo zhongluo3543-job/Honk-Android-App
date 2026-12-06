@@ -6,7 +6,7 @@ import {settingsTabs, type SettingsTab} from './tabs';
 
 // The page's cards in order. The page renders them in this order and search lists the same
 // cards, so both take their titles from here; `?card=` scrolls to the card's heading, id `settings-{id}`.
-export type SettingsCardId = 'backend' | 'runtime' | 'geodata' | 'coreUpdate' | 'appearance' | 'probes' | 'about';
+export type SettingsCardId = 'backend' | 'runtime' | 'serviceControl' | 'geodata' | 'coreUpdate' | 'appearance' | 'probes' | 'about';
 // `aliases` are other words people search for a card by; every language's title matches already.
 export const settingsCards: ReadonlyArray<{id: SettingsCardId; titleKey: Key; aliases?: readonly string[]}> = [
   {id: 'backend', titleKey: 'settings.backend'},
