@@ -179,7 +179,7 @@ fn reconcile(previous:Option<&Observation>,current:&Observation){
     if !settings.enabled||!settings.wifi.enabled{return;}
     let event=match previous{
         None=>if current.connected{matches(&settings.wifi.connect_start,current).then_some(true)
-            .or_else(||matches(&settings.wifi.connect_stop,current).then_some(false))}else{settings.wifi.disconnect_start.enabled.then_some(true).or_else(||settings.wifi.disconnect_stop.enabled.then_some(false)},
+            .or_else(||matches(&settings.wifi.connect_stop,current).then_some(false))}else{settings.wifi.disconnect_start.enabled.then_some(true).or_else(||settings.wifi.disconnect_stop.enabled.then_some(false))},
         Some(old) if old.connected!=current.connected=>{
             if current.connected{matches(&settings.wifi.connect_start,current).then_some(true)
                 .or_else(||matches(&settings.wifi.connect_stop,current).then_some(false))}
