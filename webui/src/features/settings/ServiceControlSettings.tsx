@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useState} from 'react';
 import type {ServiceControlRule, ServiceControlSettings} from '../../api/serviceControl';
 import {useServiceControl} from '../../store';
 import {useT} from '../../i18n';
@@ -35,17 +35,17 @@ export function ServiceControlSettingsCard() {
   const t = useT();
   const model = useServiceControl();
   const [draft, setDraft] = useState<ServiceControlSettings | null>(null);
-  useEffect(() => {
-    if (model.settings) setDraft(cloneSettings(model.settings));
-  }, [model.settings]);
-  const update = (change: (current: ServiceControlSettings) => ServiceControlSettings) =>
-    setDraft(current => current ? change(current) : current);
-  const updateRule = (key: RuleKey, change: (rule: ServiceControlRule) => ServiceControlRule) =>
-    update(current => ({...current, wifi: {...current.wifi, [key]: change(current.wifi[key])}}));
   const baseline = model.settings;
+  const current = draft ?? (baseline ? cloneSettings(baseline) : null);
+  const update = (change: (current: ServiceControlSettings) => ServiceControlSettings) => {
+    const value = draft ?? (baseline ? cloneSettings(baseline) : null);
+    if (value) setDraft(change(value));
+  };
+  const updateRule = (key: RuleKey, change: (rule: ServiceControlRule) => ServiceControlRule) =>
+    update(value => ({...value, wifi: {...value.wifi, [key]: change(value.wifi[key])}}));
   const dirty = !!draft && !!baseline && JSON.stringify(draft) !== JSON.stringify(baseline);
   const save = () => {
-    if (draft && dirty && !model.busy) void model.save(draft).catch(() => {});
+    if (draft && dirty && !model.busy) void model.save(draft).then(() => setDraft(null)).catch(() => {});
   };
   const ruleTitle = (key: RuleKey) => t(
     key === 'connectStart' ? 'settings.serviceControlConnectStart'
@@ -56,7 +56,7 @@ export function ServiceControlSettingsCard() {
   return (
     <Card level={2} title={t(card.titleKey)} titleId={card.headingId}>
       <ErrorMessage error={model.error} onRetry={model.retry} />
-      {model.loading && !draft && <span className="rp-label">{t('settings.serviceControlLoading')}</span>}
+      {model.loading && !current && <span className="rp-label">{t('settings.serviceControlLoading')}</span>}
       {model.status && (
         <div className="rp-ops-group">
           <span className="rp-label">{t('settings.serviceControlStatus')}</span>
@@ -68,13 +68,13 @@ export function ServiceControlSettingsCard() {
           </div>
         </div>
       )}
-      {draft && (
+      {current && (
         <>
           <div className="rp-ops-group" data-setting="serviceControlEnabled">
             <span className="rp-label">{t('settings.serviceControlEnabled')}</span>
             <Switch
               aria-label={t('settings.serviceControlEnabled')}
-              isSelected={draft.enabled}
+              isSelected={current.enabled}
               isDisabled={model.busy}
               onChange={enabled => update(current => ({...current, enabled}))}
             />
@@ -167,7 +167,7 @@ export function ServiceControlSettingsCard() {
               {t('settings.apply')}
             </Button>
             {dirty && (
-              <Button isDisabled={model.busy} onPress={() => baseline && setDraft(cloneSettings(baseline))}>
+              <Button isDisabled={model.busy} onPress={() => setDraft(null)}>
                 {t('config.discard')}
               </Button>
             )}
