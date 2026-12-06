@@ -1,7 +1,26 @@
 import createClient, {type Middleware} from 'openapi-fetch';
 import type {components, paths as StandardPaths} from './types';
 import type {ConfigPaths} from './engines/types';
-type paths = StandardPaths & ConfigPaths;
+import type {ServiceControlEvent, ServiceControlSettings, ServiceControlStatus} from './serviceControl';
+type ServiceControlPaths = {
+  '/api/v1/x-honk/service-control/settings': {
+    get: {responses: {200: {content: {'application/json': {ok: boolean; settings: ServiceControlSettings}}}}};
+    put: {
+      requestBody: {content: {'application/json': ServiceControlSettings}};
+      responses: {200: {content: {'application/json': {ok: boolean}}}};
+    };
+  };
+  '/api/v1/x-honk/service-control/status': {
+    get: {responses: {200: {content: {'application/json': ServiceControlStatus}}}};
+  };
+  '/api/v1/x-honk/service-control/event': {
+    post: {
+      requestBody: {content: {'application/json': ServiceControlEvent}};
+      responses: {200: {content: {'application/json': {ok: boolean}}}};
+    };
+  };
+};
+type paths = StandardPaths & ConfigPaths & ServiceControlPaths;
 import type {Api} from './api';
 import {
   operationDone,
@@ -372,6 +391,15 @@ export function createApi(base: string, token?: string, clock: ServerClock = cre
     rules: async signal => read(await client.GET('/api/v1/rules', {signal})),
     dnsRules: async signal => read(await client.GET('/api/v1/dns/rules', {signal})),
     updateGeodata: async signal => accepted(await starts.POST('/api/v1/geodata/update', {signal})),
+    serviceControlSettings: async signal =>
+      read(await client.GET('/api/v1/x-honk/service-control/settings', {signal})).settings,
+    putServiceControlSettings: async (settings, signal) => {
+      await client.PUT('/api/v1/x-honk/service-control/settings', {body: settings, signal});
+    },
+    serviceControlStatus: async signal => read(await client.GET('/api/v1/x-honk/service-control/status', {signal})),
+    postServiceControlEvent: async (event, signal) => {
+      await client.POST('/api/v1/x-honk/service-control/event', {body: event, signal});
+    },
     exportConfig: async (config, signal) => {
       const result = await client.GET(config.paths.export, {signal, parseAs: 'text', headers: {Accept: 'text/plain'}});
       return {
