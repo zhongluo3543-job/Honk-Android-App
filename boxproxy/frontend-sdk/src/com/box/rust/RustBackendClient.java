@@ -17,6 +17,9 @@ import java.io.InputStreamReader;
 import java.lang.reflect.Field;
 import java.net.URI;
 import java.security.MessageDigest;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Collections;
 import org.json.JSONArray;
@@ -36,6 +39,7 @@ import org.json.JSONObject;
 public final class RustBackendClient {
     private static final String TAG = "BoxProxyRustClient";
     private static final Object LOCK = new Object();
+    private static final Object CORE_INSTALL_LOCK = new Object();
 
     private static volatile Context appContext;
     private static volatile String boxHomeDir;
@@ -84,6 +88,7 @@ public final class RustBackendClient {
 
     /** Install the build-matched Honk core asset before the backend or boot supervisor can start it. */
     static void installBundledHonkCore() {
+        synchronized (CORE_INSTALL_LOCK) {
         Context ctx = appContext;
         String home = boxHomeDir;
         if (ctx == null || home == null || home.length() == 0) {
@@ -142,11 +147,11 @@ public final class RustBackendClient {
             if (!temporary.setExecutable(true, true)) {
                 throw new IOException("Unable to mark bundled Honk core executable");
             }
-            if (target.exists() && !target.delete()) {
-                throw new IOException("Unable to replace existing Honk core");
-            }
-            if (!temporary.renameTo(target)) {
-                throw new IOException("Unable to publish bundled Honk core");
+            try {
+                Files.move(temporary.toPath(), target.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
             target.setReadable(true, true);
             target.setWritable(true, true);
@@ -160,6 +165,7 @@ public final class RustBackendClient {
                 temporary.delete();
             }
             Log.e(TAG, "Unable to install bundled Honk core: " + e.getMessage());
+        }
         }
     }
 
