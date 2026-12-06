@@ -11,6 +11,7 @@ export type SettingsCardId = 'backend' | 'runtime' | 'geodata' | 'coreUpdate' | 
 export const settingsCards: ReadonlyArray<{id: SettingsCardId; titleKey: Key; aliases?: readonly string[]}> = [
   {id: 'backend', titleKey: 'settings.backend'},
   {id: 'runtime', titleKey: 'settings.runtime'},
+  {id: 'serviceControl', titleKey: 'settings.serviceControl', aliases: ['service control', 'schedule', 'wifi automation', 'keyguard']},
   {id: 'geodata', titleKey: 'settings.geodata', aliases: ['geodata', 'geoip', 'geosite']},
   {id: 'coreUpdate', titleKey: 'settings.coreUpdate', aliases: ['honk', 'core', 'update', 'upgrade']},
   {id: 'appearance', titleKey: 'settings.appearance'},
@@ -41,6 +42,10 @@ export function settingsCard(id: SettingsCardId) {
 // runtimeFieldLabels below, keyed by the runtime settings field. `sources` marks the geodata source controls, shown
 // only where geodataConfigurable allows.
 type SettingsFieldId =
+  | 'serviceControlEnabled'
+  | 'serviceControlSchedule'
+  | 'serviceControlWifi'
+  | 'serviceControlKeyguard'
   | 'profile'
   | 'addProfile'
   | 'renameProfile'
@@ -77,6 +82,10 @@ type SettingsFieldId =
   | 'geodataReset';
 type SettingsField = {id: SettingsFieldId; card: SettingsCardId; labelKey: Key; aliases?: readonly string[]; sources?: true};
 export const settingsFields: ReadonlyArray<SettingsField> = [
+  {id: 'serviceControlEnabled', card: 'serviceControl', labelKey: 'settings.serviceControlEnabled', aliases: ['automatic start stop']},
+  {id: 'serviceControlSchedule', card: 'serviceControl', labelKey: 'settings.serviceControlSchedule', aliases: ['cron', 'time schedule']},
+  {id: 'serviceControlWifi', card: 'serviceControl', labelKey: 'settings.serviceControlWifi', aliases: ['ssid', 'bssid', 'wifi connect disconnect']},
+  {id: 'serviceControlKeyguard', card: 'serviceControl', labelKey: 'settings.serviceControlKeyguard', aliases: ['screen lock', 'unlock']},
   {id: 'profile', card: 'backend', labelKey: 'settings.profile'},
   {id: 'addProfile', card: 'backend', labelKey: 'settings.addProfile'},
   {id: 'renameProfile', card: 'backend', labelKey: 'settings.renameProfile'},
