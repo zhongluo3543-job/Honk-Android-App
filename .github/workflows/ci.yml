@@ -45,6 +45,13 @@ jobs:
             for key in honk_core boxproxy android_sdk webui shell; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             exit 0
           fi
+          # A force-push rollback can leave github.event.before unreachable.
+          # Treat that case as a full rebuild instead of failing git diff.
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "::warning::Base commit $base is unavailable (likely force-push); enabling all checks."
+            for key in honk_core boxproxy android_sdk webui shell; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
+            exit 0
+          fi
           changed="$(git diff --name-only "$base" "$head")"
           printf '%s\n' "$changed"
           has() { printf '%s\n' "$changed" | grep -Eq "$1"; }
