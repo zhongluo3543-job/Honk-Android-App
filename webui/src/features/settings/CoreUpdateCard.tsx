@@ -207,7 +207,7 @@ export function CoreUpdateCard() {
 
   return (
     <Card level={2} title={t(card.titleKey)} titleId={card.headingId}>
-      <span className="rp-label">{t('settings.coreUpdateNote', {repo: status?.repo ?? capability?.repo ?? 'Wcoom/honk-android'})}</span>
+      <span className="rp-label">{t('settings.coreUpdateNote', {repo: status?.repo ?? capability?.repo ?? 'zhongluo3543/Honk-Android-App'})}</span>
       <ErrorMessage error={error} onRetry={() => void load(true)} />
       {loading && !status ? (
         <SkeletonGroup>
