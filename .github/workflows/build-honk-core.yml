@@ -78,7 +78,6 @@ jobs:
         run: |
           set -euo pipefail
           bash build.sh
-          cargo +1.100.0 build --release --locked --manifest-path boxproxy/Cargo.toml -p boxctl --target aarch64-unknown-linux-musl
           test -d src/target/doona-embedded
           test -d src/target/doona-embedded-lite
           CORE="src/target/aarch64-unknown-linux-musl/release/honk-core"
