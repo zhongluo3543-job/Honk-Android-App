@@ -2304,5 +2304,7 @@
   "settings.serviceControlLockStop": "设备锁屏时停止",
   "settings.serviceControlUnlockStart": "设备解锁时启动",
   "settings.serviceControlUnlockStop": "设备解锁时停止",
-  "settings.serviceControlNote": "规则由独立的 Root 监督器执行；核心运行状态通过 boxctl 实际读取。"
+  "settings.serviceControlNote": "规则由独立的 Root 监督器执行；核心运行状态通过 boxctl 实际读取。",
+  "settings.serviceControlOn": "已启用",
+  "settings.serviceControlOff": "已停用"
 }
