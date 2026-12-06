@@ -146,11 +146,12 @@ fn start_core(){
     let _=fs::create_dir_all(RUN);
     let _=fs::create_dir_all(DATA);
     let file=match OpenOptions::new().create(true).append(true).open(LOG){Ok(f)=>f,Err(e)=>{log(&format!("open core log failed: {e}"));return;}};
+    let stdout = match file.try_clone() { Ok(f) => f, Err(e) => { log(&format!("clone core log failed: {e}")); return; } };
     match Command::new(CORE).args(["-d",DATA,"-c",CONFIG,"--store","db"])
         .env("HONK_RUN_DIR",RUN).env("HONK_RECORD_ALWAYS","1")
         .env("SSL_CERT_DIR","/apex/com.android.conscrypt/cacerts")
-        .current_dir(HOME).stdin(Stdio::null()).stdout(Stdio::from(file.try_clone().unwrap_or(file)))
-        .stderr(Stdio::null()).spawn(){
+        .current_dir(HOME).stdin(Stdio::null()).stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(file)).spawn(){
             Ok(child)=>{let _=fs::write(PID,child.id().to_string());log(&format!("Wi-Fi policy started Honk, pid={}",child.id()));}
             Err(e)=>log(&format!("auto-start failed: {e}")),
         }
@@ -177,8 +178,8 @@ fn reconcile(previous:Option<&Observation>,current:&Observation){
     let settings=load_settings();
     if !settings.enabled||!settings.wifi.enabled{return;}
     let event=match previous{
-        None=>if current.connected{Some(matches(&settings.wifi.connect_start,current).then_some(true)
-            .or_else(||matches(&settings.wifi.connect_stop,current).then_some(false)))}else{settings.wifi.disconnect_start.enabled.then_some(true).or_else(||settings.wifi.disconnect_stop.enabled.then_some(false))},
+        None=>if current.connected{matches(&settings.wifi.connect_start,current).then_some(true)
+            .or_else(||matches(&settings.wifi.connect_stop,current).then_some(false))}else{settings.wifi.disconnect_start.enabled.then_some(true).or_else(||settings.wifi.disconnect_stop.enabled.then_some(false)},
         Some(old) if old.connected!=current.connected=>{
             if current.connected{matches(&settings.wifi.connect_start,current).then_some(true)
                 .or_else(||matches(&settings.wifi.connect_stop,current).then_some(false))}
