@@ -61,8 +61,13 @@ import type {
 import type {RoutingTraceRequest, RoutingTraceResponse} from './model';
 import type {components} from './types';
 import type {EngineConfig} from './engines';
+import type {ServiceControlEvent, ServiceControlSettings, ServiceControlStatus} from './serviceControl';
 
 export interface Api {
+  serviceControlSettings(signal?: AbortSignal): Promise<ServiceControlSettings>;
+  putServiceControlSettings(settings: ServiceControlSettings, signal?: AbortSignal): Promise<void>;
+  serviceControlStatus(signal?: AbortSignal): Promise<ServiceControlStatus>;
+  postServiceControlEvent(event: ServiceControlEvent, signal?: AbortSignal): Promise<void>;
   // The engine's configuration extension, through the routes `config` names.
   exportConfig(config: EngineConfig, signal?: AbortSignal): Promise<ConfigExport>;
   importConfig(config: EngineConfig, replace: boolean, signal?: AbortSignal): Promise<OperationAccepted>;
