@@ -10,6 +10,8 @@ import android.util.Log;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.lang.reflect.Field;
@@ -65,6 +67,84 @@ public final class RustBackendClient {
         Thread t = new Thread(new RustBackendStarter(), "boxproxy-rust-init");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** Install the build-matched Honk core asset before the backend or boot supervisor can start it. */
+    static void installBundledHonkCore() {
+        Context ctx = appContext;
+        String home = boxHomeDir;
+        if (ctx == null || home == null || home.length() == 0) {
+            return;
+        }
+        final String asset = "boxctl/arm64-v8a/honk";
+        final String digestAsset = asset + ".sha256";
+        File binDir = new File(home, "bin");
+        File target = new File(binDir, "honk");
+        File temporary = new File(binDir, "honk.bundled.tmp");
+        try {
+            String expected;
+            BufferedReader marker = new BufferedReader(new InputStreamReader(
+                    ctx.getAssets().open(digestAsset), "UTF-8"));
+            try {
+                expected = marker.readLine();
+            } finally {
+                marker.close();
+            }
+            if (expected == null || expected.length() != 64) {
+                Log.w(TAG, "Bundled Honk core has no valid SHA-256 marker");
+                return;
+            }
+            if (target.isFile() && target.canExecute()
+                    && expected.equals(sha256FileLocalFallback(target))) {
+                return;
+            }
+            if (!binDir.exists() && !binDir.mkdirs()) {
+                throw new IOException("Unable to create core binary directory");
+            }
+            if (temporary.exists() && !temporary.delete()) {
+                throw new IOException("Unable to remove stale Honk core temporary file");
+            }
+            InputStream input = ctx.getAssets().open(asset);
+            FileOutputStream output = new FileOutputStream(temporary);
+            try {
+                byte[] buffer = new byte[65536];
+                int count;
+                while ((count = input.read(buffer)) > 0) {
+                    output.write(buffer, 0, count);
+                }
+                output.getFD().sync();
+            } finally {
+                try {
+                    input.close();
+                } finally {
+                    output.close();
+                }
+            }
+            if (!expected.equals(sha256FileLocalFallback(temporary))) {
+                throw new IOException("Bundled Honk core SHA-256 mismatch");
+            }
+            if (!temporary.setExecutable(true, true)) {
+                throw new IOException("Unable to mark bundled Honk core executable");
+            }
+            if (target.exists() && !target.delete()) {
+                throw new IOException("Unable to replace existing Honk core");
+            }
+            if (!temporary.renameTo(target)) {
+                throw new IOException("Unable to publish bundled Honk core");
+            }
+            target.setReadable(true, true);
+            target.setWritable(true, true);
+            target.setExecutable(true, true);
+            Log.i(TAG, "Installed bundled Honk core " + expected.substring(0, 12));
+        } catch (java.io.FileNotFoundException e) {
+            // Older APKs do not carry the bundled core; preserve their existing install behavior.
+            Log.i(TAG, "No bundled Honk core asset in this APK");
+        } catch (Throwable e) {
+            if (temporary.exists()) {
+                temporary.delete();
+            }
+            Log.e(TAG, "Unable to install bundled Honk core: " + e.getMessage());
+        }
     }
 
     private static void registerKeyguardReceiver(Context ctx) {
