@@ -2,7 +2,7 @@ import {useEffect, useState} from 'react';
 import type {ServiceControlRule, ServiceControlSettings} from '../../api/serviceControl';
 import {useServiceControl} from '../../store';
 import {useT} from '../../i18n';
-import {Button, Card, ErrorMessage, InlineAlert, Switch, TextField, Toolbar, Light} from '../../ui/ui';
+import {Button, Card, ErrorMessage, Switch, TextField, Toolbar, Light} from '../../ui/ui';
 import {settingsCard} from './nav';
 
 const card = settingsCard('serviceControl');
@@ -175,7 +175,6 @@ export function ServiceControlSettingsCard() {
           <span className="rp-label">{t('settings.serviceControlNote')}</span>
         </>
       )}
-      {model.error && <InlineAlert tone="negative">{t('settings.serviceControlUnavailable')}</InlineAlert>}
     </Card>
   );
 }
