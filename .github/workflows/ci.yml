@@ -159,7 +159,7 @@ jobs:
         run: python3 boxproxy/scripts/test-service-control-manifest.py
 
   webui-checks:
-    name: WebUI NOTICE & Unit Tests
+    name: WebUI Typecheck, Lint & Unit Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -171,8 +171,9 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: webui/pnpm-lock.yaml
-      - name: Install dependencies and run NOTICE tests
+      - name: Install dependencies and run full WebUI checks
         working-directory: webui
         run: |
           pnpm install --frozen-lockfile
+          pnpm check
           pnpm vitest run tools/notices.test.mjs
