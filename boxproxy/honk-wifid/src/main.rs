@@ -243,14 +243,6 @@ fn monitor(){
 }
 fn main(){
     let _=fs::create_dir_all(RUN);
-    if let Ok(pid)=fs::read_to_string(MONITOR_PID){
-        let p=pid.trim();
-        if process_matches_monitor(p){return;}
-    }
     let _=fs::write(MONITOR_PID,std::process::id().to_string());
     monitor();
-}
-fn process_matches_monitor(pid:&str)->bool{
-    fs::read(format!("/proc/{pid}/cmdline")).ok()
-        .map(|b|String::from_utf8_lossy(&b).contains("honk-wifid")).unwrap_or(false)
 }
