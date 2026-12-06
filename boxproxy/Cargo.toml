@@ -5,6 +5,7 @@ members = [
     "boxctl",
     "boxproxy-backend",
     "boxproxyd",
+    "honk-wifid",
 ]
 
 [workspace.package]
