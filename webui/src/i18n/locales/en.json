@@ -2508,7 +2508,7 @@
   "settings.serviceControlStatus": "Current status",
   "settings.serviceControlRunning": "Honk core running",
   "settings.serviceControlStopped": "Honk core stopped",
-  "settings.serviceControlSupervisor": "Automation supervisor",
+  "settings.serviceControlSupervisor": "Policy switch",
   "settings.serviceControlEnabled": "Enable Service Control",
   "settings.serviceControlSchedule": "Time schedule",
   "settings.serviceControlStartCron": "Start cron (minute hour day month weekday)",
