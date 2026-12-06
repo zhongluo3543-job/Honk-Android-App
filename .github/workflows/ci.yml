@@ -298,7 +298,7 @@ jobs:
       - name: Build ARM64 APK
         env:
           BASE_APK: "$RUNNER_TEMP/wcoom-v1.0.13.apk"
-          OUTPUT_APK: "$GITHUB_WORKSPACE/boxproxy/dist/BoxProxy-honk-service-control-arm64.apk"
+          OUTPUT_APK: "${{ github.workspace }}/boxproxy/dist/BoxProxy-honk-service-control-arm64.apk"
         run: |
           set -euo pipefail
           bash build-incremental-boxproxy-apk.sh
