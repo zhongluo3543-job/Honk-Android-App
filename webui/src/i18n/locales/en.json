@@ -2526,5 +2526,7 @@
   "settings.serviceControlLockStop": "Stop when device locks",
   "settings.serviceControlUnlockStart": "Start when device unlocks",
   "settings.serviceControlUnlockStop": "Stop when device unlocks",
-  "settings.serviceControlNote": "Rules are evaluated by the independent root supervisor. The core's reported state is read back from boxctl."
+  "settings.serviceControlNote": "Rules are evaluated by the independent root supervisor. The core's reported state is read back from boxctl.",
+  "settings.serviceControlOn": "Enabled",
+  "settings.serviceControlOff": "Disabled"
 }
