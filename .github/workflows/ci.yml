@@ -198,3 +198,70 @@ jobs:
             git commit -m "style(webui): apply Prettier formatting"
             git push
           fi
+
+  build-android-apk:
+    name: Build BoxProxy Honk Service Control APK (ARM64)
+    if: github.ref == 'refs/heads/clean-rebuild-service-control'
+    needs:
+      - detect-changes
+      - repo-hygiene
+      - rust-core-tests
+      - boxproxy-rust
+      - android-sdk-check
+      - webui-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust toolchains and ARM64 musl target
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup target add --toolchain 1.99.1 aarch64-unknown-linux-musl
+          rustup target add --toolchain 1.100.0 aarch64-unknown-linux-musl
+      - name: Install Zig 0.16.0
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 5 --retry-all-errors -o zig.tar.xz https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz
+          echo "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00  zig.tar.xz" | sha256sum -c -
+          tar -xf zig.tar.xz
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.16.0" >> "$GITHUB_PATH"
+          echo "ZIG_LIB=$RUNNER_TEMP/zig-x86_64-linux-0.16.0/lib" >> "$GITHUB_ENV"
+      - name: Install native and Android build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake clang-18 llvm-18 libclang-dev
+          sudo ln -sf /usr/bin/llvm-ar-18 /usr/local/bin/llvm-ar-18
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: webui/package.json
+      - uses: android-actions/setup-android@v3
+      - name: Install Android build tools
+        run: sdkmanager "platform-tools" "build-tools;35.0.0"
+      - name: Install pinned Apktool
+        run: |
+          mkdir -p "$RUNNER_TEMP/apktool"
+          curl -fL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/apktool/apktool.jar" https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
+          echo "APKTOOL_JAR=$RUNNER_TEMP/apktool/apktool.jar" >> "$GITHUB_ENV"
+      - name: Build ARM64 APK
+        env:
+          BASE_APK: "$RUNNER_TEMP/wcoom-v1.0.13.apk"
+          OUTPUT_APK: "$GITHUB_WORKSPACE/boxproxy/dist/BoxProxy-honk-service-control-arm64.apk"
+        run: |
+          set -euo pipefail
+          bash build-incremental-boxproxy-apk.sh
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoxProxy-Honk-Service-Control-ARM64
+          path: boxproxy/dist/BoxProxy-honk-service-control-arm64.apk
+          if-no-files-found: error
+          retention-days: 14
