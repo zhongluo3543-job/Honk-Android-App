@@ -7,7 +7,7 @@ on:
   pull_request:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-\${{ github.workflow }}-\${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -15,7 +15,7 @@ jobs:
     name: Detect affected components
     runs-on: ubuntu-latest
     outputs:
-      honk_core: ${{ steps.filter.outputs.honk_core }}
+      honk_core: \${{ steps.filter.outputs.honk_core }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -23,14 +23,13 @@ jobs:
       - name: Check whether Honk core changed
         id: filter
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: \${{ github.event_name }}
+          BEFORE_SHA: \${{ github.event.before }}
+          BASE_SHA: \${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: \${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$GITHUB_REF_NAME" = "clean-rebuild-service-control" ]; then
-            # Keep the active integration branch fully exercised even when a later push supersedes a cancelled run.
             echo "honk_core=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -61,7 +60,7 @@ jobs:
           bash -n build.sh build-boxctl.sh build-boxproxy-apk.sh build-incremental-boxproxy-apk.sh vtest.sh setup-cgroup.sh skill/honk-android/scripts/deploy_honk_android.sh
       - name: Ensure shell scripts and WebUI NOTICE use LF line endings
         run: |
-          for f in build.sh build-boxctl.sh build-boxproxy-apk.sh build-incremental-boxproxy-apk.sh vtest.sh setup-cgroup.sh skill/honk-android/scripts/deploy_honk_android.sh webui/NOTICE; do
+          for f in build.sh build-boxctl.sh build-proxy-apk.sh build-incremental-boxproxy-apk.sh vtest.sh setup-cgroup.sh skill/honk-android/scripts/deploy_honk_android.sh webui/NOTICE; do
             if grep -q $'\r' "$f"; then
               echo "CRLF detected in $f" >&2
               exit 1
@@ -93,8 +92,8 @@ jobs:
           echo "key=$GEOSITE_SHA256-$GEOIP_SHA256" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v5
         with:
-          path: ${{ runner.temp }}/geo-assets
-          key: geo-${{ steps.geo-pins.outputs.key }}
+          path: \${{ runner.temp }}/geo-assets
+          key: geo-\${{ steps.geo-pins.outputs.key }}
       - name: Install geo assets for geosite/geoip tests
         run: |
           set -euo pipefail
@@ -178,12 +177,3 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm check
           pnpm vitest run tools/notices.test.mjs
-\r' "$f"; then
-              echo "CRLF detected in $f" >&2
-              exit 1
-            fi
-          done
-      - name: Verify patches match current source trees
-        run: |
-          git apply --directory=boxproxy -R --check patches/boxctl-honk.patch
-          git apply --directory=src -R --check patches/honk-android.patch
