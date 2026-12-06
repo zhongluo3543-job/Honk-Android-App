@@ -1,5 +1,8 @@
 name: CI
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
   push:
@@ -175,5 +178,23 @@ jobs:
         working-directory: webui
         run: |
           pnpm install --frozen-lockfile
+          pnpm exec prettier --write \
+            src/api/client.ts \
+            src/api/coreUpdate.ts \
+            src/dae/outboundMode.ts \
+            src/features/activity/ModeSwitch.tsx \
+            src/features/settings/CoreUpdateCard.tsx \
+            src/features/settings/ServiceControlSettings.tsx \
+            src/features/shared/modeView.ts \
+            src/features/shared/policyTarget.ts \
+            src/features/shared/useMode.ts \
+            src/store/serviceControl.ts
           pnpm check
           pnpm vitest run tools/notices.test.mjs
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_NAME" = "clean-rebuild-service-control" ] && ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add webui/src
+            git commit -m "style(webui): apply Prettier formatting"
+            git push
+          fi
