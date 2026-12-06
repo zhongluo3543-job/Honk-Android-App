@@ -203,7 +203,8 @@ fn pid_matches_path(expected_path: &Path, pid: &str) -> bool {
     let Some(first_arg) = cmdline.split(|byte| *byte == 0).find(|part| !part.is_empty()) else {
         return false;
     };
-    Path::new(&String::from_utf8_lossy(first_arg)) == expected_path
+    let first_arg = String::from_utf8_lossy(first_arg);
+    Path::new(first_arg.as_ref()) == expected_path
 }
 
 pub(super) fn pid_matches_bin(bin_name: &str, pid: &str) -> bool {
