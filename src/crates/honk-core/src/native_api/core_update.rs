@@ -1,4 +1,4 @@
-//! Core self-check and atomic binary update against `Wcoom/honk-android` GitHub Releases.
+//! Core self-check and atomic binary update against `zhongluo3543/Honk-Android-App` GitHub Releases.
 
 use std::fs::OpenOptions;
 use std::io::Write as _;
@@ -31,7 +31,7 @@ const DEFAULT_API_LATEST_URL: &str =
 const DEFAULT_WEB_LATEST_URL: &str = "https://github.com/Wcoom/honk-android/releases/latest";
 const DEFAULT_DOWNLOAD_BASE_URL: &str =
     "https://github.com/Wcoom/honk-android/releases/download";
-const DEFAULT_ASSET_NAME: &str = "honk-android-arm64";
+const DEFAULT_ASSET_NAME: &str = "honk-core-aarch64-unknown-linux-musl";
 const CHECKSUM_FILE_NAME: &str = "SHA256SUMS.txt";
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
@@ -1006,6 +1006,15 @@ fn compare_prerelease(a: &[String], b: &[String]) -> std::cmp::Ordering {
 }
 
 pub(crate) fn version_is_newer(current: &str, latest: &str) -> bool {
+    const BUILD_PREFIX: &str = "boxproxy-honk-service-control-";
+    let current_build = current.trim().strip_prefix(BUILD_PREFIX).and_then(|n| n.parse::<u64>().ok());
+    let latest_build = latest.trim().strip_prefix(BUILD_PREFIX).and_then(|n| n.parse::<u64>().ok());
+    match (current_build, latest_build) {
+        (Some(current), Some(latest)) => return latest > current,
+        (None, Some(_)) => return true,
+        (Some(_), None) => return false,
+        (None, None) => {}
+    }
     if current.trim() == latest.trim() {
         return false;
     }
