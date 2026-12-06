@@ -83,22 +83,22 @@ export function ServiceControlSettingsCard() {
             <span className="rp-label">{t('settings.serviceControlSchedule')}</span>
             <Switch
               aria-label={t('settings.serviceControlSchedule')}
-              isSelected={draft.schedule.enabled}
-              isDisabled={model.busy || !draft.enabled}
+              isSelected={current.schedule.enabled}
+              isDisabled={model.busy || !current.enabled}
               onChange={enabled => update(current => ({...current, schedule: {...current.schedule, enabled}}))}
             />
             <Toolbar className="top rp-fieldgrid">
               <TextField
                 label={t('settings.serviceControlStartCron')}
-                value={draft.schedule.startCron}
+                value={current.schedule.startCron}
                 onChange={startCron => update(current => ({...current, schedule: {...current.schedule, startCron}}))}
-                isDisabled={model.busy || !draft.enabled || !draft.schedule.enabled}
+                isDisabled={model.busy || !current.enabled || !current.schedule.enabled}
               />
               <TextField
                 label={t('settings.serviceControlStopCron')}
-                value={draft.schedule.stopCron}
+                value={current.schedule.stopCron}
                 onChange={stopCron => update(current => ({...current, schedule: {...current.schedule, stopCron}}))}
-                isDisabled={model.busy || !draft.enabled || !draft.schedule.enabled}
+                isDisabled={model.busy || !current.enabled || !current.schedule.enabled}
               />
             </Toolbar>
           </div>
@@ -106,8 +106,8 @@ export function ServiceControlSettingsCard() {
             <span className="rp-label">{t('settings.serviceControlWifi')}</span>
             <Switch
               aria-label={t('settings.serviceControlWifi')}
-              isSelected={draft.wifi.enabled}
-              isDisabled={model.busy || !draft.enabled}
+              isSelected={current.wifi.enabled}
+              isDisabled={model.busy || !current.enabled}
               onChange={enabled => update(current => ({...current, wifi: {...current.wifi, enabled}}))}
             />
             {ruleKeys.map(key => (
@@ -115,22 +115,22 @@ export function ServiceControlSettingsCard() {
                 <span className="rp-label">{ruleTitle(key)}</span>
                 <Switch
                   aria-label={ruleTitle(key)}
-                  isSelected={draft.wifi[key].enabled}
-                  isDisabled={model.busy || !draft.enabled || !draft.wifi.enabled}
+                  isSelected={current.wifi[key].enabled}
+                  isDisabled={model.busy || !current.enabled || !current.wifi.enabled}
                   onChange={enabled => updateRule(key, rule => ({...rule, enabled}))}
                 />
                 <Toolbar className="top rp-fieldgrid">
                   <TextField
                     label={t('settings.serviceControlSsids')}
                     description={t('settings.serviceControlListHelp')}
-                    value={listText(draft.wifi[key].ssids)}
-                    isDisabled={model.busy || !draft.enabled || !draft.wifi.enabled || !draft.wifi[key].enabled}
+                    value={listText(current.wifi[key].ssids)}
+                    isDisabled={model.busy || !current.enabled || !current.wifi.enabled || !current.wifi[key].enabled}
                     onChange={value => updateRule(key, rule => ({...rule, ssids: parseList(value)}))}
                   />
                   <TextField
                     label={t('settings.serviceControlBssids')}
-                    value={listText(draft.wifi[key].bssids)}
-                    isDisabled={model.busy || !draft.enabled || !draft.wifi.enabled || !draft.wifi[key].enabled}
+                    value={listText(current.wifi[key].bssids)}
+                    isDisabled={model.busy || !current.enabled || !current.wifi.enabled || !current.wifi[key].enabled}
                     onChange={value => updateRule(key, rule => ({...rule, bssids: parseList(value)}))}
                   />
                 </Toolbar>
@@ -141,8 +141,8 @@ export function ServiceControlSettingsCard() {
             <span className="rp-label">{t('settings.serviceControlKeyguard')}</span>
             <Switch
               aria-label={t('settings.serviceControlKeyguard')}
-              isSelected={draft.keyguard.enabled}
-              isDisabled={model.busy || !draft.enabled}
+              isSelected={current.keyguard.enabled}
+              isDisabled={model.busy || !current.enabled}
               onChange={enabled => update(current => ({...current, keyguard: {...current.keyguard, enabled}}))}
             />
             {([
@@ -155,8 +155,8 @@ export function ServiceControlSettingsCard() {
                 <span className="rp-label">{t(label)}</span>
                 <Switch
                   aria-label={t(label)}
-                  isSelected={draft.keyguard[key]}
-                  isDisabled={model.busy || !draft.enabled || !draft.keyguard.enabled}
+                  isSelected={current.keyguard[key]}
+                  isDisabled={model.busy || !current.enabled || !current.keyguard.enabled}
                   onChange={enabled => update(current => ({...current, keyguard: {...current.keyguard, [key]: enabled}}))}
                 />
               </div>
