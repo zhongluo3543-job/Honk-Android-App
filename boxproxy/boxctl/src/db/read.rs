@@ -28,8 +28,9 @@ pub(super) fn load_profile(conn: &Connection) -> Result<RuntimeData> {
             proxy_tcp, proxy_udp, dns_hijack_tcp, dns_hijack_udp, dns_hijack_mode,
             cgroup_memcg, memcg_limit, taskset_cpu, allow_cpu, cgroup_blkio, weight,
             bypass_cn, tun_device, fake_ip_range, fake_ip6_range,
-            cn.bypass_ipv4, cn.bypass_ipv6, cn.ipv4_file, cn.ipv6_file,
-            cn.cnip_mode
+            COALESCE(cn.bypass_ipv4, 0), COALESCE(cn.bypass_ipv6, 0),
+            COALESCE(cn.ipv4_file, ''), COALESCE(cn.ipv6_file, ''),
+            COALESCE(cn.cnip_mode, 'ipset')
          FROM runtime_profile
          LEFT JOIN cnip_settings cn ON cn.id = 1
          WHERE runtime_profile.id = 1"
