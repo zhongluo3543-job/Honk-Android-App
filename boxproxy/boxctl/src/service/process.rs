@@ -192,7 +192,7 @@ fn pid_matches_path(expected_path: &Path, pid: &str) -> bool {
     // readlink access is restricted.
     if fs::read_link(proc_dir.join("exe"))
         .ok()
-        .is_some_and(|path| path == expected_path)
+        .is_some_and(|path| path.as_path() == expected_path)
     {
         return true;
     }
