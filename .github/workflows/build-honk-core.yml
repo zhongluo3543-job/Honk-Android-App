@@ -88,7 +88,7 @@ jobs:
           file "$WATCHER"
           install -m 0755 "$WATCHER" dist/honk-wifid-android-arm64
           sha256sum dist/honk-core-android-arm64 dist/honk-wifid-android-arm64 > dist/SHA256SUMS.txt
-          printf 'source_branch=main\\nsource_commit=%s\\nfeatures=ebpf,rprx,clash-api,native-ui,jemalloc\\n' "$(git rev-parse HEAD)" > dist/BUILD_INFO.txt
+          printf 'source_branch=main\nsource_commit=%s\nfeatures=ebpf,rprx,clash-api,native-ui,jemalloc\n' "$(git rev-parse HEAD)" > dist/BUILD_INFO.txt
           ls -lh dist/
 
       - name: Upload standalone Core artifact
