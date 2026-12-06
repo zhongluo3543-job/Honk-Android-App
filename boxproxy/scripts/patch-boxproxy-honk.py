@@ -590,25 +590,37 @@ def patch_lf0_sha256(decoded_dir: Path) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print(f"Usage: {sys.argv[0]} <apktool-decoded-dir>", file=sys.stderr)
+    args = sys.argv[1:]
+    incremental = False
+    if args and args[0] == "--service-control-only":
+        incremental = True
+        args = args[1:]
+    if len(args) != 1:
+        print(f"Usage: {sys.argv[0]} [--service-control-only] <apktool-decoded-dir>", file=sys.stderr)
         return 2
-    decoded_dir = Path(sys.argv[1]).resolve()
+    decoded_dir = Path(args[0]).resolve()
     if not (decoded_dir / "AndroidManifest.xml").is_file():
         print(f"Error: {decoded_dir} does not look like an apktool-decoded directory", file=sys.stderr)
         return 1
 
     verify_honk_identity(decoded_dir)
+    if incremental:
+        app = decoded_dir / "smali/com/box/app/AppApplication.smali"
+        if not app.is_file() or "RustBackendClient;->ensureStarted" not in app.read_text(encoding="utf-8"):
+            raise RuntimeError("Incremental base is not a Wcoom-managed Honk APK: AppApplication backend hook missing")
+        print("[patch] Incremental mode: preserving all 9 existing Wcoom backend hooks")
     patch_service_control_boot_receiver(decoded_dir)
     patch_apktool_yml_and_profiles(decoded_dir)
     patch_app_application(decoded_dir)
-    patch_t76_exec(decoded_dir)
-    patch_kv0_root_check(decoded_dir)
-    patch_mt0_clash_endpoint(decoded_dir)
-    patch_na6_config_and_rule_providers(decoded_dir)
-    patch_e52_subscription_userinfo(decoded_dir)
-    patch_lf0_sha256(decoded_dir)
-    print("[patch] Service Control boot receiver and all 9 non-UI backend Smali patches applied successfully.")
+    if not incremental:
+        patch_t76_exec(decoded_dir)
+        patch_kv0_root_check(decoded_dir)
+        patch_mt0_clash_endpoint(decoded_dir)
+        patch_na6_config_and_rule_providers(decoded_dir)
+        patch_e52_subscription_userinfo(decoded_dir)
+        patch_lf0_sha256(decoded_dir)
+        print("[patch] All 9 non-UI backend Smali patches applied successfully.")
+    print("[patch] Service Control boot receiver applied successfully.")
     return 0
 
 
