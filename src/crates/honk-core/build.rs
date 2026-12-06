@@ -46,10 +46,13 @@ fn emit_version() {
         }
     }
     // A release ref disambiguates multiple tags pointing at the same commit.
-    let version = std::env::var("GITHUB_REF")
+    let version = std::env::var("HONK_VERSION_OVERRIDE")
+        .ok()
+        .filter(|version| !version.trim().is_empty())
+        .or_else(|| std::env::var("GITHUB_REF")
         .ok()
         .and_then(|reference| reference.strip_prefix("refs/tags/").map(str::to_string))
-        .filter(|tag| !tag.is_empty())
+        .filter(|tag| !tag.is_empty()))
         .or_else(|| git_output(&["describe", "--tags", "--always", "--match", "v*"]))
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
     println!("cargo:rustc-env=HONK_VERSION={version}");
