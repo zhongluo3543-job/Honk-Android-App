@@ -29,7 +29,7 @@ export function ServiceControlSettingsCard() {
     update(current => ({...current, wifi: {...current.wifi, [key]: change(current.wifi[key])}}));
   const dirty = !!draft && !!model.settings && JSON.stringify(draft) !== JSON.stringify(model.settings);
   const save = () => {
-    if (draft && dirty && !model.busy) void model.save(draft);
+    if (draft && dirty && !model.busy) void model.save(draft).catch(() => {});
   };
   const ruleTitle = (key: RuleKey) => t(
     key === 'connectStart' ? 'settings.serviceControlConnectStart'
