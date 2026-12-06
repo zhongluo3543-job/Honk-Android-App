@@ -107,7 +107,7 @@ cargo build --release -p honk-core --no-default-features --features "$FEATURES" 
     --target aarch64-unknown-linux-musl "$@"
 
 # Build the standalone Wi-Fi supervisor used by the Honk Only Android app.
-cargo build --release --manifest-path "$ROOT/boxproxy/Cargo.toml" -p honk-wifid \
+cargo build --release --locked --manifest-path "$ROOT/boxproxy/Cargo.toml" -p honk-wifid \
     --target aarch64-unknown-linux-musl
 
 OUT="$SRC/target/aarch64-unknown-linux-musl/release/honk-core"
