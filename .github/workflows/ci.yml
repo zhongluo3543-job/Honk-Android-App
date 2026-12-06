@@ -29,7 +29,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$GITHUB_REF_NAME" = "clean-rebuild-service-control" ]; then
+            # Keep the active integration branch fully exercised even when a later push supersedes a cancelled run.
             echo "honk_core=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
