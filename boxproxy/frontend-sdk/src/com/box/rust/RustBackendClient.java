@@ -104,9 +104,11 @@ public final class RustBackendClient {
             if (temporary.exists() && !temporary.delete()) {
                 throw new IOException("Unable to remove stale Honk core temporary file");
             }
-            InputStream input = ctx.getAssets().open(asset);
-            FileOutputStream output = new FileOutputStream(temporary);
+            InputStream input = null;
+            FileOutputStream output = null;
             try {
+                input = ctx.getAssets().open(asset);
+                output = new FileOutputStream(temporary);
                 byte[] buffer = new byte[65536];
                 int count;
                 while ((count = input.read(buffer)) > 0) {
@@ -114,9 +116,10 @@ public final class RustBackendClient {
                 }
                 output.getFD().sync();
             } finally {
-                try {
+                if (input != null) {
                     input.close();
-                } finally {
+                }
+                if (output != null) {
                     output.close();
                 }
             }
