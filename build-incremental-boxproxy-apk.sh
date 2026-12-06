@@ -32,7 +32,7 @@ if [ ! -x "$TOOL/zig-link" ]; then
     exit 1
 fi
 
-echo "=== [1/6] Build current ARM64 Rust backend ==="
+echo "=== [1/7] Build current ARM64 Rust backend ==="
 export CC_aarch64_unknown_linux_musl="$TOOL/aarch64-linux-musl-gcc"
 export CXX_aarch64_unknown_linux_musl="$TOOL/aarch64-linux-musl-g++"
 export AR_aarch64_unknown_linux_musl="${AR_aarch64_unknown_linux_musl:-/usr/bin/llvm-ar-18}"
