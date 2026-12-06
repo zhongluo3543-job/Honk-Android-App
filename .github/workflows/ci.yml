@@ -202,7 +202,7 @@ jobs:
           pnpm vitest run tools/notices.test.mjs
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_NAME" = "clean-rebuild-service-control" ] && ! git diff --quiet; then
             git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git config user.email "41898282+zhongluo3543@users.noreply.github.com"
             git add -A
             git commit -m "style(webui): apply Prettier formatting"
             git push
@@ -276,9 +276,6 @@ jobs:
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          # sdkmanager exits successfully after consuming the license stream; `yes`
-          # then receives SIGPIPE. Do not let pipefail mistake that expected SIGPIPE
-          # for a license-acceptance failure.
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
@@ -291,10 +288,13 @@ jobs:
       - name: Install nightly Rust source for Honk eBPF build
         run: |
           rustup toolchain install nightly-2026-10-20 --profile minimal --component rust-src
-      - name: Install bpf-linker for Honk eBPF build
+      - name: Install prebuilt bpf-linker matching the Rust nightly LLVM
         run: |
-          cargo +1.100.0 install bpf-linker --locked
+          set -euo pipefail
+          cargo +1.100.0 install cargo-binstall --locked
+          cargo +1.100.0 binstall bpf-linker --no-confirm --locked
           command -v bpf-linker
+          bpf-linker --version
       - name: Build ARM64 APK
         env:
           BASE_APK: "$RUNNER_TEMP/wcoom-v1.0.13.apk"
