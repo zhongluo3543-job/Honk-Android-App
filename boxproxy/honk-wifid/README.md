@@ -5,7 +5,7 @@ This small ARM64 Android helper reuses the main branch Wi-Fi observation strateg
 - Reads `cmd wifi status` first.
 - Resolves the Wi-Fi interface from the status output, `getprop wifi.interface`, `ip link`, and the default route.
 - Falls back to `iw dev <iface> link`, `iwconfig`, and (when Android's Wi-Fi command is unavailable) interface IP state.
-- Listens to `ip monitor link route` events and performs a two-second reconciliation fallback.
+- Subscribes to the same route-netlink groups as main (link, IPv4/IPv6 address and route events), applies main-style event debounce, and falls back to two-second polling if netlink is unavailable.
 - Runs independently of Honk Core, so it can start the Core when the matching Wi-Fi policy requests it.
 
 ## Settings
