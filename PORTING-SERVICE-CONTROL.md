@@ -66,16 +66,20 @@ carried forward.
   while the Wcoom v1.0.13 integrated APK uses `com.boxproxy.honk`. They are
   different application identities; the clean BoxProxy APK is useful as a
   comparison reference, but is not a safe direct base for the Honk build.
-- An incremental build path now starts from the published Wcoom v1.0.13
+- The incremental APK build starts from the published Wcoom v1.0.13
   `BoxProxy-honk-arm64.apk`, preserves its nine existing backend hooks,
-  replaces the complete `classes2.dex` SDK with the current SDK (including
-  Service Control receivers), patches only the boot manifest receiver, and
-  rebuilds the current ARM64 Rust backend binaries.
+  rebuilds the ARM64 BoxProxy backend and official Honk core, rebuilds the
+  Doona main/lite assets from the repository source, embeds the new Honk core
+  as `assets/boxctl/arm64-v8a/honk`, and replaces `classes2.dex` with the
+  current SDK. The SDK verifies and atomically installs the bundled `honk`
+  binary before normal startup and before the boot supervisor can trigger it.
 - Run `bash build-incremental-boxproxy-apk.sh` in the project build
   environment. It downloads the pinned Wcoom v1.0.13 release APK when
-  `BASE_APK` is not supplied. The resulting APK still requires Android
-  installation and root-device verification; source/CI checks do not prove
-  runtime behavior.
+  `BASE_APK` is not supplied. The build environment must provide Rust 1.100.0
+  and 1.99.1, Zig 0.16 headers/static libraries, LLVM 18, Java 21, Node.js,
+  pnpm, Apktool, Android build-tools and signing tools. The resulting APK
+  still requires Android installation and root-device verification; source/CI
+  checks do not prove runtime behavior.
 
 ## Porting constraints
 AsteriskBOX's Kotlin/Compose implementation cannot be copied blindly
