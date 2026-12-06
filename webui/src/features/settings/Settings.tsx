@@ -25,6 +25,7 @@ import {useSettingsPage} from './useSettingsPage';
 import {useSignOut} from './useSignOut';
 import {RuntimeSettingsCard} from './RuntimeSettings';
 import {GeodataSettingsCard} from './GeodataSettings';
+import {ServiceControlSettingsCard} from './ServiceControlSettings';
 import {CoreUpdateCard} from './CoreUpdateCard';
 import {ProbeSettingsCard} from './ProbeSettings';
 import {useCopyDiagnostics, useDiagnostics} from '../shared/useCopyDiagnostics';
@@ -206,6 +207,7 @@ export function Settings({query}: PageProps) {
       </Card>
     ),
     runtime: <RuntimeSettingsCard />,
+    serviceControl: <ServiceControlSettingsCard />,
     geodata: <GeodataSettingsCard />,
     coreUpdate: <CoreUpdateCard />,
     appearance: (
