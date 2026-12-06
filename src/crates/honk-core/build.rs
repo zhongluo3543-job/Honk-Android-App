@@ -28,6 +28,7 @@ fn git_output(args: &[&str]) -> Option<String> {
 fn emit_version() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=GITHUB_REF");
+    println!("cargo:rerun-if-env-changed=HONK_VERSION_OVERRIDE");
     if let Some(paths) = git_output(&[
         "rev-parse",
         "--git-path",
