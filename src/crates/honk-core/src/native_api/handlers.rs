@@ -82,6 +82,68 @@ pub(super) fn routes() -> Router<Arc<NativeState>> {
             ),
         )
         .route(
+            "/api/v1/x-honk/service-control/settings",
+            resource(
+                get(|Extension(id): Id, uri: Uri| async move {
+                    if let Err(error) = parse_query(&uri, &[], &id) {
+                        return respond(Err(error), id);
+                    }
+                    respond(
+                        super::service_control::get_settings()
+                            .await
+                            .map(IntoResponse::into_response),
+                        id,
+                    )
+                })
+                .put(|Extension(id): Id, uri: Uri, Json(settings): Json<serde_json::Value>| async move {
+                    if let Err(error) = parse_query(&uri, &[], &id) {
+                        return respond(Err(error), id);
+                    }
+                    respond(
+                        super::service_control::put_settings(settings)
+                            .await
+                            .map(IntoResponse::into_response),
+                        id,
+                    )
+                }),
+                &["GET", "PUT"],
+            ),
+        )
+        .route(
+            "/api/v1/x-honk/service-control/status",
+            resource(
+                get(|Extension(id): Id, uri: Uri| async move {
+                    if let Err(error) = parse_query(&uri, &[], &id) {
+                        return respond(Err(error), id);
+                    }
+                    respond(
+                        super::service_control::get_status()
+                            .await
+                            .map(IntoResponse::into_response),
+                        id,
+                    )
+                }),
+                &["GET"],
+            ),
+        )
+        .route(
+            "/api/v1/x-honk/service-control/event",
+            resource(
+                post(|Extension(id): Id, uri: Uri, Json(event): Json<serde_json::Value>| async move {
+                    if let Err(error) = parse_query(&uri, &[], &id) {
+                        return respond(Err(error), id);
+                    }
+                    respond(
+                        super::service_control::post_event(event)
+                            .await
+                            .map(IntoResponse::into_response),
+                        id,
+                    )
+                }),
+                &["POST"],
+            ),
+        )
+        .route(
             "/api/v1/x-honk/config/export",
             resource(
                 get(
