@@ -138,7 +138,15 @@ fn observe()->Observation{
     Observation{connected,ssid:if connected{ssid}else{None},bssid:if connected{bssid}else{None},iface}
 }
 fn load_settings()->Settings{
-    fs::read(SETTINGS).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let mut settings=fs::read(SETTINGS).ok()
+        .and_then(|b|serde_json::from_slice::<Settings>(&b).ok()).unwrap_or_default();
+    if settings.wifi.connect_start.enabled && settings.wifi.connect_stop.enabled {
+        settings.wifi.connect_start.enabled=false;
+    }
+    if settings.wifi.disconnect_start.enabled && settings.wifi.disconnect_stop.enabled {
+        settings.wifi.disconnect_start.enabled=false;
+    }
+    settings
 }
 fn matches(rule:&Rule,obs:&Observation)->bool{
     if !rule.enabled{return false;}
