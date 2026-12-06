@@ -309,18 +309,34 @@ jobs:
         run: |
           set -euo pipefail
           bash build-incremental-boxproxy-apk.sh
-      - name: Upload installable APK
+      - name: Export standalone Honk core binary
+        run: |
+          set -euo pipefail
+          mkdir -p boxproxy/dist
+          CORE="src/target/aarch64-unknown-linux-musl/release/honk-core"
+          test -s "$CORE"
+          install -m 0755 "$CORE" boxproxy/dist/honk-core-aarch64-unknown-linux-musl
+          sha256sum boxproxy/dist/honk-core-aarch64-unknown-linux-musl > boxproxy/dist/honk-core-aarch64-unknown-linux-musl.sha256
+          file boxproxy/dist/honk-core-aarch64-unknown-linux-musl
+          ls -lh boxproxy/dist/honk-core-aarch64-unknown-linux-musl*
+      - name: Upload installable APK and standalone Honk core
         uses: actions/upload-artifact@v4
         with:
           name: BoxProxy-Honk-Service-Control-ARM64
-          path: boxproxy/dist/BoxProxy-honk-service-control-arm64.apk
+          path: |
+            boxproxy/dist/BoxProxy-honk-service-control-arm64.apk
+            boxproxy/dist/honk-core-aarch64-unknown-linux-musl
+            boxproxy/dist/honk-core-aarch64-unknown-linux-musl.sha256
           if-no-files-found: error
           retention-days: 14
-      - name: Publish APK to GitHub Releases
+      - name: Publish APK and Honk core to GitHub Releases
         if: github.event_name == 'push' && github.ref == 'refs/heads/clean-rebuild-service-control'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: boxproxy-honk-service-control-${{ github.run_number }}
           name: BoxProxy Honk Service Control ARM64 build ${{ github.run_number }}
           generate_release_notes: true
-          files: boxproxy/dist/BoxProxy-honk-service-control-arm64.apk
+          files: |
+            boxproxy/dist/BoxProxy-honk-service-control-arm64.apk
+            boxproxy/dist/honk-core-aarch64-unknown-linux-musl
+            boxproxy/dist/honk-core-aarch64-unknown-linux-musl.sha256
