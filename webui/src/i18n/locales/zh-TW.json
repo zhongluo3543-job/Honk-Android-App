@@ -2304,5 +2304,7 @@
   "settings.serviceControlLockStop": "裝置鎖定時停止",
   "settings.serviceControlUnlockStart": "裝置解鎖時啟動",
   "settings.serviceControlUnlockStop": "裝置解鎖時停止",
-  "settings.serviceControlNote": "規則由獨立的 Root 監督器執行；核心執行狀態透過 boxctl 實際讀取。"
+  "settings.serviceControlNote": "規則由獨立的 Root 監督器執行；核心執行狀態透過 boxctl 實際讀取。",
+  "settings.serviceControlOn": "已啟用",
+  "settings.serviceControlOff": "已停用"
 }
