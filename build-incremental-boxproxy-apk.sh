@@ -57,7 +57,7 @@ test -x "$TOOL/aarch64-linux-musl-gcc" || { echo "ERROR: ARM64 musl C compiler w
 test -x "$TOOL/aarch64-linux-musl-g++" || { echo "ERROR: ARM64 musl C++ compiler wrapper missing" >&2; exit 1; }
 test -x /usr/bin/llvm-ar-18 || { echo "ERROR: llvm-ar-18 is required" >&2; exit 1; }
 for lib in libc++.a libc++abi.a libubsan_rt.a libcompiler_rt.a; do
-    test -s "$ROOT/lib/$lib" || { echo "ERROR: missing $ROOT/lib/$lib" >&2; exit 1; }
+    test -s "$TOOL/lib/$lib" || { echo "ERROR: missing $TOOL/lib/$lib" >&2; exit 1; }
 done
 rustup target add --toolchain 1.100.0 aarch64-unknown-linux-musl
 env -u RUSTFLAGS RUSTUP_TOOLCHAIN=1.100.0 REBUILD_WEBUI=1 ZIG_LIB="$ZIG_LIB" bash "$ROOT/build.sh"
