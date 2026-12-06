@@ -53,11 +53,6 @@ jobs:
           echo "$RUNNER_TEMP/zig-x86_64-linux-0.16.0" >> "$GITHUB_PATH"
           echo "ZIG_LIB=$RUNNER_TEMP/zig-x86_64-linux-0.16.0/lib" >> "$GITHUB_ENV"
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v5
-        with:
-          package_json_file: webui/package.json
-
       - name: Install Node.js for embedded Doona UI
         uses: actions/setup-node@v5
         with:
@@ -65,10 +60,17 @@ jobs:
           cache: pnpm
           cache-dependency-path: webui/pnpm-lock.yaml
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: webui/package.json
+
       - name: Cache Rust build outputs
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src -> target
+          workspaces: |
+            src -> target
+            boxproxy -> target
 
       - name: Build standalone Honk Core with embedded Doona
         env:
@@ -92,7 +94,7 @@ jobs:
       - name: Upload standalone Core artifact
         uses: actions/upload-artifact@v6
         with:
-          name: honk-core-android-arm64
+          name: honk-core-and-wifid-android-arm64
           path: |
             dist/honk-core-android-arm64
             dist/SHA256SUMS.txt
