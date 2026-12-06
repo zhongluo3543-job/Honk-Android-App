@@ -9,7 +9,7 @@ export function useServiceControl(enabled = true) {
   const api = getApi();
   const settings = useResource({
     key: ['serviceControlSettings'],
-    every: poll.background,
+    every: 0,
     fetch: signal => api.serviceControlSettings(signal)
   }, {enabled});
   const status = useResource({
