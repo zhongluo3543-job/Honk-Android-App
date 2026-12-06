@@ -291,6 +291,10 @@ jobs:
       - name: Install nightly Rust source for Honk eBPF build
         run: |
           rustup toolchain install nightly-2026-10-20 --profile minimal --component rust-src
+      - name: Install bpf-linker for Honk eBPF build
+        run: |
+          cargo +1.100.0 install bpf-linker --locked
+          command -v bpf-linker
       - name: Build ARM64 APK
         env:
           BASE_APK: "$RUNNER_TEMP/wcoom-v1.0.13.apk"
