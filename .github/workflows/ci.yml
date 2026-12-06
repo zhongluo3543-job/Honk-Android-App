@@ -117,7 +117,7 @@ jobs:
         working-directory: src
         run: |
           cargo test -p honk-ebpf-common -p honk-config -p honk-outbound
-          cargo test -p honk-core --lib
+          cargo test -p honk-core --lib --features native-api
 
   boxproxy-rust:
     name: BoxProxy Rust Workspace Tests & Clippy
