@@ -72,7 +72,7 @@ jobs:
             src -> target
             boxproxy -> target
 
-      - name: Build Honk Core with embedded Doona, Clash API and Wi-Fi supervisor
+      - name: Build Honk Core with embedded Doona, Clash API, Wi-Fi supervisor and boxctl
         env:
           REBUILD_WEBUI: "1"
         run: |
@@ -95,7 +95,7 @@ jobs:
           file "$BOXCTL"
           install -m 0755 "$BOXCTL" dist/boxctl-android-arm64
           (cd dist && sha256sum honk-core-android-arm64 honk-wifid-android-arm64 boxctl-android-arm64 > SHA256SUMS.txt)
-          printf 'source_branch=main\\nsource_commit=%s\\nfeatures=ebpf,rprx,clash-api,native-ui,jemalloc\\ncomponents=honk-core,honk-wifid,boxctl\\n' "$(git rev-parse HEAD)" > dist/BUILD_INFO.txt
+          printf 'source_branch=main\nsource_commit=%s\nfeatures=ebpf,rprx,clash-api,native-ui,jemalloc\ncomponents=honk-core,honk-wifid,boxctl\n' "$(git rev-parse HEAD)" > dist/BUILD_INFO.txt
           ls -lh dist/
 
       - name: Upload matched Core, Wi-Fi supervisor, boxctl and metadata
