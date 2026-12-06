@@ -1,4 +1,4 @@
-name: Build Honk Core (ARM64)
+name: Build Honk Core + Wi-Fi Supervisor (ARM64)
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-core:
-    name: Build standalone Honk Core for Android ARM64
+    name: Build standalone Honk Core and Wi-Fi supervisor for Android ARM64
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -72,7 +72,7 @@ jobs:
             src -> target
             boxproxy -> target
 
-      - name: Build standalone Honk Core with embedded Doona
+      - name: Build Honk Core with embedded Doona, Clash API and Wi-Fi supervisor
         env:
           REBUILD_WEBUI: "1"
         run: |
@@ -93,7 +93,7 @@ jobs:
           printf 'source_branch=main\nsource_commit=%s\nfeatures=ebpf,rprx,clash-api,native-ui,jemalloc\n' "$(git rev-parse HEAD)" > dist/BUILD_INFO.txt
           ls -lh dist/
 
-      - name: Upload standalone Core artifact
+      - name: Upload matched Core and Wi-Fi supervisor artifacts
         uses: actions/upload-artifact@v6
         with:
           name: honk-core-and-wifid-android-arm64
