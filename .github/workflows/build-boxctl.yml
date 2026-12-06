@@ -1,0 +1,79 @@
+name: Build boxctl only (Android ARM64)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-boxctl-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-boxctl:
+    name: Build boxctl for Android ARM64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout main source
+        uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Install Rust toolchain and ARM64 musl target
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          targets: aarch64-unknown-linux-musl
+
+      - name: Install LLVM archive tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends llvm-18
+
+      - name: Install Zig 0.16.0
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 5 --retry-all-errors -o zig.tar.xz https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz
+          echo "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00  zig.tar.xz" | sha256sum -c -
+          tar -xf zig.tar.xz
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.16.0" >> "$GITHUB_PATH"
+          echo "ZIG_LIB=$RUNNER_TEMP/zig-x86_64-linux-0.16.0/lib" >> "$GITHUB_ENV"
+
+      - name: Configure ARM64 musl cross compiler
+        run: |
+          set -euo pipefail
+          echo "$GITHUB_WORKSPACE/toolchain" >> "$GITHUB_PATH"
+          echo "CC_aarch64_unknown_linux_musl=$GITHUB_WORKSPACE/toolchain/aarch64-linux-musl-gcc" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_unknown_linux_musl=$GITHUB_WORKSPACE/toolchain/aarch64-linux-musl-g++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_unknown_linux_musl=/usr/bin/llvm-ar-18" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=$GITHUB_WORKSPACE/toolchain/zig-link" >> "$GITHUB_ENV"
+          SYSROOT="$(rustc --print sysroot)"
+          HOST_TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+          echo "RUST_LLD=$SYSROOT/lib/rustlib/$HOST_TRIPLE/bin/rust-lld" >> "$GITHUB_ENV"
+
+      - name: Build boxctl only
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path boxproxy/Cargo.toml -p boxctl --target aarch64-unknown-linux-musl
+          BIN="boxproxy/target/aarch64-unknown-linux-musl/release/boxctl"
+          test -s "$BIN"
+          file "$BIN"
+          mkdir -p dist
+          install -m 0755 "$BIN" dist/boxctl-android-arm64
+          (cd dist && sha256sum boxctl-android-arm64 > SHA256SUMS.txt)
+          printf 'source_branch=main\nsource_commit=%s\ncomponents=boxctl\n' "$(git rev-parse HEAD)" > dist/BUILD_INFO.txt
+          ls -lh dist/
+
+      - name: Upload boxctl artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: boxctl-android-arm64
+          path: |
+            dist/boxctl-android-arm64
+            dist/SHA256SUMS.txt
+            dist/BUILD_INFO.txt
+          if-no-files-found: error
+          retention-days: 30
