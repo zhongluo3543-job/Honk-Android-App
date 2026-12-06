@@ -3,6 +3,8 @@
 
 import importlib.util
 import tempfile
+import subprocess
+import sys
 from pathlib import Path
 
 
@@ -35,6 +37,36 @@ def main() -> None:
         assert "android.intent.action.BOOT_COMPLETED" in result
         assert result.index("android.permission.RECEIVE_BOOT_COMPLETED") < result.index("<application")
         assert result.index("com.box.rust.ServiceControlBootReceiver") < result.index("</application>")
+
+    # Exercise the real incremental CLI path against a minimal decoded Wcoom APK.
+    with tempfile.TemporaryDirectory(prefix="boxproxy-incremental-test-") as temp:
+        root = Path(temp)
+        (root / "smali/com/box/app").mkdir(parents=True)
+        (root / "smali/lf0.smali").write_text(
+            '.class public Llf0;\\n.const-string v0, "boxproxy-honk.sh"\\n',
+            encoding="utf-8",
+        )
+        (root / "smali/com/box/app/AppApplication.smali").write_text(
+            '.class public Lcom/box/app/AppApplication;\\n'
+            'invoke-static {v0}, Lcom/box/rust/RustBackendClient;->ensureStarted(Landroid/content/Context;)V\\n',
+            encoding="utf-8",
+        )
+        (root / "apktool.yml").write_text("version: 2.9.3\\n", encoding="utf-8")
+        (root / "AndroidManifest.xml").write_text(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.boxproxy.honk">\\n'
+            '    <application android:label="BoxProxy"><!-- keep -->\\n'
+            '    </application>\\n'
+            '</manifest>\\n',
+            encoding="utf-8",
+        )
+        command = [sys.executable, str(PATCHER), "--service-control-only", str(root)]
+        first = subprocess.run(command, check=False, capture_output=True, text=True)
+        assert first.returncode == 0, first.stdout + first.stderr
+        second = subprocess.run(command, check=False, capture_output=True, text=True)
+        assert second.returncode == 0, second.stdout + second.stderr
+        result = (root / "AndroidManifest.xml").read_text(encoding="utf-8")
+        assert result.count("com.box.rust.ServiceControlBootReceiver") == 1
+        assert "Incremental mode: preserving all 9 existing Wcoom backend hooks" in second.stdout
 
 
 if __name__ == "__main__":
