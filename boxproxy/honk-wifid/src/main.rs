@@ -1,11 +1,15 @@
 use serde::Deserialize;
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+type Result<T> = std::result::Result<T, String>;
+mod events;
+use events::{open_route_event_socket, wait_for_route_event};
 
 const HOME: &str = "/data/adb/honk-only";
 const CORE: &str = "/data/adb/honk-only/bin/honk-core";
@@ -220,25 +224,50 @@ fn reconcile(previous:Option<&Observation>,current:&Observation){
 }
 fn monitor(){
     log("monitor started");
-    let (tx,rx)=mpsc::channel::<()>();
-    let tx_reader=tx.clone();
-    let _=thread::Builder::new().name("ip-monitor".into()).spawn(move||loop{
-        let mut child=match Command::new("ip").args(["monitor","link","route"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn(){
-            Ok(c)=>c,Err(_)=>{thread::sleep(Duration::from_secs(3));let _=tx_reader.send(());continue;}
-        };
-        if let Some(mut out)=child.stdout.take(){
-            let mut buf=[0u8;512];
-            loop{match out.read(&mut buf){Ok(0)=>break,Ok(_)=>{let _=tx_reader.send(());},Err(_)=>break,}}
+    let (tx,rx)=mpsc::channel::<Result<()>>();
+    let mut netlink_active=false;
+    match open_route_event_socket(){
+        Ok(mut socket)=>{
+            netlink_active=true;
+            let reader=tx.clone();
+            let _=thread::Builder::new().name("route-netlink".into()).spawn(move||loop{
+                match wait_for_route_event(&mut socket){
+                    Ok(())=>if reader.send(Ok(())).is_err(){break;},
+                    Err(err)=>{let _=reader.send(Err(err));break;}
+                }
+            });
         }
-        let _=child.kill();
-        let _=tx_reader.send(());
-        thread::sleep(Duration::from_secs(2));
-    });
+        Err(err)=>log(&format!("route netlink unavailable; polling fallback enabled: {err}")),
+    }
+    drop(tx);
     let mut previous:Option<Observation>=None;
     loop{
-        let _=rx.recv_timeout(Duration::from_secs(2));
+        if netlink_active{
+            match rx.recv_timeout(Duration::from_secs(2)){
+                Ok(Ok(()))=>{
+                    let started=Instant::now();
+                    loop{
+                        match rx.recv_timeout(Duration::from_millis(600)){
+                            Ok(Ok(())) if started.elapsed()<Duration::from_secs(2)=>continue,
+                            Ok(Ok(()))=>break,
+                            Ok(Err(err))=>{log(&format!("route netlink failed; polling fallback enabled: {err}"));netlink_active=false;break;}
+                            Err(mpsc::RecvTimeoutError::Timeout)=>break,
+                            Err(mpsc::RecvTimeoutError::Disconnected)=>{netlink_active=false;break;}
+                        }
+                    }
+                }
+                Ok(Err(err))=>{log(&format!("route netlink failed; polling fallback enabled: {err}"));netlink_active=false;}
+                Err(mpsc::RecvTimeoutError::Timeout)=>{}
+                Err(mpsc::RecvTimeoutError::Disconnected)=>netlink_active=false,
+            }
+        }else{
+            thread::sleep(Duration::from_secs(2));
+        }
         let current=observe();
-        if previous.as_ref()!=Some(&current){reconcile(previous.as_ref(),&current);previous=Some(current);}
+        if previous.as_ref()!=Some(&current){
+            reconcile(previous.as_ref(),&current);
+            previous=Some(current);
+        }
     }
 }
 fn main(){
