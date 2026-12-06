@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -21,7 +21,7 @@ const SETTINGS: &str = "/data/adb/honk-only/run/state/service_control.json";
 #[serde(default, rename_all = "camelCase")]
 struct Settings { enabled: bool, wifi: WifiSettings }
 #[derive(Clone, Default, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct WifiSettings {
     enabled: bool,
     connect_start: Rule,
@@ -203,7 +203,7 @@ fn monitor(){
         };
         if let Some(mut out)=child.stdout.take(){
             let mut buf=[0u8;512];
-            loop{match out.read(&mut buf){Ok(0)=>break,Ok(_)=>{let _=tx_reader.send(());},Err(_)=>break;}}
+            loop{match out.read(&mut buf){Ok(0)=>break,Ok(_)=>{let _=tx_reader.send(());},Err(_)=>break,}}
         }
         let _=child.kill();
         let _=tx_reader.send(());
