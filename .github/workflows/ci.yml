@@ -338,4 +338,3 @@ jobs:
           files: |
             boxproxy/dist/BoxProxy-honk-service-control-arm64.apk
             boxproxy/dist/honk-core-aarch64-unknown-linux-musl
-            boxproxy/dist/honk-core-aarch64-unknown-linux-musl.sha256
