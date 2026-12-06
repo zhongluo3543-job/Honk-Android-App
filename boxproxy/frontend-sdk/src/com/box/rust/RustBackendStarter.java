@@ -10,6 +10,7 @@ public final class RustBackendStarter implements Runnable {
 
     @Override
     public void run() {
+        RustBackendClient.installBundledHonkCore();
         RustBackendClient.ensureConnected();
     }
 }
