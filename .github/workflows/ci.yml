@@ -305,6 +305,7 @@ jobs:
       - name: Build ARM64 APK
         env:
           BASE_APK: "$RUNNER_TEMP/wcoom-v1.0.13.apk"
+          GITHUB_REF: "refs/tags/boxproxy-honk-service-control-${{ github.run_number }}"
           OUTPUT_APK: "${{ github.workspace }}/boxproxy/dist/BoxProxy-honk-service-control-arm64.apk"
         run: |
           set -euo pipefail
@@ -316,9 +317,8 @@ jobs:
           CORE="src/target/aarch64-unknown-linux-musl/release/honk-core"
           test -s "$CORE"
           install -m 0755 "$CORE" boxproxy/dist/honk-core-aarch64-unknown-linux-musl
-          sha256sum boxproxy/dist/honk-core-aarch64-unknown-linux-musl > boxproxy/dist/honk-core-aarch64-unknown-linux-musl.sha256
           file boxproxy/dist/honk-core-aarch64-unknown-linux-musl
-          ls -lh boxproxy/dist/honk-core-aarch64-unknown-linux-musl*
+          ls -lh boxproxy/dist/honk-core-aarch64-unknown-linux-musl
       - name: Upload installable APK and standalone Honk core
         uses: actions/upload-artifact@v4
         with:
@@ -326,7 +326,6 @@ jobs:
           path: |
             boxproxy/dist/BoxProxy-honk-service-control-arm64.apk
             boxproxy/dist/honk-core-aarch64-unknown-linux-musl
-            boxproxy/dist/honk-core-aarch64-unknown-linux-musl.sha256
           if-no-files-found: error
           retention-days: 14
       - name: Publish APK and Honk core to GitHub Releases
