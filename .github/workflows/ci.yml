@@ -305,7 +305,7 @@ jobs:
       - name: Build ARM64 APK
         env:
           BASE_APK: "$RUNNER_TEMP/wcoom-v1.0.13.apk"
-          GITHUB_REF: "refs/tags/boxproxy-honk-service-control-${{ github.run_number }}"
+          HONK_VERSION_OVERRIDE: "boxproxy-honk-service-control-${{ github.run_number }}"
           OUTPUT_APK: "${{ github.workspace }}/boxproxy/dist/BoxProxy-honk-service-control-arm64.apk"
         run: |
           set -euo pipefail
