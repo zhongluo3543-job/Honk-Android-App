@@ -614,6 +614,7 @@ name = "honk-wifid"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "netlink-sys",
  "serde",
  "serde_json",
 ]
