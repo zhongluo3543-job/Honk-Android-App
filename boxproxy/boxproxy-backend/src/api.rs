@@ -526,7 +526,7 @@ mod service_control_api_tests {
     #[test]
     fn service_control_status_is_exposed_as_typed_json() {
         let status = service_control_status_payload(
-            "service control: enabled\\nhonk core: running\\nwifi rules: disabled\\nschedule: enabled\\nkeyguard: disabled\\n",
+            "service control: enabled\nhonk core: running\nwifi rules: disabled\nschedule: enabled\nkeyguard: disabled\n",
         );
         assert_eq!(status["ok"], true);
         assert_eq!(status["service_control_enabled"], true);
