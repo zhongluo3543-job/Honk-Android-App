@@ -10,7 +10,7 @@ on:
   pull_request:
 
 concurrency:
-  group: ci-\${{ github.workflow }}-\${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -80,7 +80,6 @@ jobs:
   rust-core-tests:
     needs: detect-changes
     if: needs.detect-changes.outputs.honk_core == 'true'
-    if: needs.detect-changes.outputs.honk_core == 'true'
     name: Honk Core & Common Unit Tests
     runs-on: ubuntu-latest
     steps:
@@ -99,8 +98,8 @@ jobs:
           echo "key=$GEOSITE_SHA256-$GEOIP_SHA256" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v5
         with:
-          path: \${{ runner.temp }}/geo-assets
-          key: geo-\${{ steps.geo-pins.outputs.key }}
+          path: ${{ runner.temp }}/geo-assets
+          key: geo-${{ steps.geo-pins.outputs.key }}
       - name: Install geo assets for geosite/geoip tests
         run: |
           set -euo pipefail
