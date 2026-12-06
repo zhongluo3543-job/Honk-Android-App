@@ -252,3 +252,23 @@ pub(super) fn remove_pid(config: &Config) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod process_identity_tests {
+    use super::pid_matches_path;
+    use std::path::Path;
+
+    #[test]
+    fn exact_executable_path_matches_the_current_process() {
+        let executable = std::fs::read_link("/proc/self/exe").expect("read current executable");
+        let pid = std::process::id().to_string();
+        assert!(pid_matches_path(&executable, &pid));
+        assert!(!pid_matches_path(Path::new("/not/the/current/executable"), &pid));
+    }
+
+    #[test]
+    fn malformed_pid_is_never_accepted() {
+        assert!(!pid_matches_path(Path::new("/not/used"), "../1"));
+        assert!(!pid_matches_path(Path::new("/not/used"), ""));
+    }
+}
