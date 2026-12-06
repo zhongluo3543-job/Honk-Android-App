@@ -177,7 +177,11 @@ impl Config {
                 (name, path)
             }
             None => {
-                let path = paths.home.join(&bin_name).join(&db_config_name);
+                let path = if bin_name == "honk" {
+                    paths.home.join(&db_config_name)
+                } else {
+                    paths.home.join(&bin_name).join(&db_config_name)
+                };
                 (db_config_name, path)
             }
         };
@@ -272,7 +276,9 @@ impl Config {
         let mut config = Self {
             paths: paths.clone(),
             log_language: normalize_log_language(&db_data.log_language),
-            box_pid: paths.run.join("box.pid"),
+            box_pid: paths
+                .run
+                .join(if bin_name == "honk" { "honk.pid" } else { "box.pid" }),
             box_log: paths.run.join("runs.log"),
             box_user_group: "root:net_admin".to_string(),
             bin_name: bin_name.clone(),
@@ -280,10 +286,13 @@ impl Config {
                 .iter()
                 .map(|value| value.to_string())
                 .collect(),
-            bin_path: overrides
-                .bin_path
-                .clone()
-                .unwrap_or_else(|| paths.bin.join(&bin_name)),
+            bin_path: overrides.bin_path.clone().unwrap_or_else(|| {
+                if bin_name == "honk" {
+                    paths.bin.join("honk-core")
+                } else {
+                    paths.bin.join(&bin_name)
+                }
+            }),
             bpf_matcher_path: paths.bin.join("boxbpf"),
             bin_log: paths.run.join(format!("{bin_name}.log")),
             auto_sync_config,
@@ -376,7 +385,11 @@ impl Config {
     }
 
     pub fn core_dir(&self) -> PathBuf {
-        self.paths.home.join(&self.bin_name)
+        if self.bin_name == "honk" {
+            self.paths.home.clone()
+        } else {
+            self.paths.home.join(&self.bin_name)
+        }
     }
 
     pub fn source_config_path(&self) -> &Path {
