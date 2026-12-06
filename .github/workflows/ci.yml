@@ -17,7 +17,7 @@ jobs:
     outputs:
       honk_core: ${{ steps.filter.outputs.honk_core }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Check whether Honk core changed
@@ -54,7 +54,7 @@ jobs:
     name: Shell Scripts, Line Endings & Patch Integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Check bash syntax of build and helper scripts
         run: |
           bash -n build.sh build-boxctl.sh build-boxproxy-apk.sh build-incremental-boxproxy-apk.sh vtest.sh setup-cgroup.sh skill/honk-android/scripts/deploy_honk_android.sh
@@ -77,7 +77,7 @@ jobs:
     name: Honk Core & Common Unit Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.100.0
       - uses: Swatinem/rust-cache@v2
         with:
@@ -122,7 +122,7 @@ jobs:
     name: BoxProxy Rust Workspace Tests & Clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.99.1
         with:
           components: clippy
@@ -139,8 +139,8 @@ jobs:
     name: Android Frontend SDK Java Compile
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -162,11 +162,11 @@ jobs:
     name: WebUI NOTICE & Unit Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
         with:
           package_json_file: webui/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: pnpm
