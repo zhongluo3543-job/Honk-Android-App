@@ -14,11 +14,11 @@ export function createCoreUpdate(capabilities: Capabilities, faults: boolean) {
 
   const status = (): CoreUpdateStatus => ({
     observed_at: new Date().toISOString(),
-    repo: capability?.repo ?? 'Wcoom/honk-android',
+    repo: capability?.repo ?? 'zhongluo3543/Honk-Android-App',
     current_version: currentVersion,
     current_revision: 'b304679',
     target: capability?.target ?? 'aarch64-unknown-linux-musl',
-    asset_name: capability?.asset ?? 'honk-android-arm64',
+    asset_name: capability?.asset ?? 'honk-core-aarch64-unknown-linux-musl',
     executable_path: '/data/user/0/com.boxproxy.honk/files/box/bin/honk',
     can_apply: capability?.can_apply ?? true,
     cannot_apply_reason: capability?.cannot_apply_reason ?? null,
@@ -27,7 +27,7 @@ export function createCoreUpdate(capabilities: Capabilities, faults: boolean) {
     source,
     latest_version: latestVersion,
     has_update: latestVersion !== null && latestVersion !== currentVersion,
-    release_url: `https://github.com/${capability?.repo ?? 'Wcoom/honk-android'}/releases/tag/${latestVersion ?? currentVersion}`,
+    release_url: `https://github.com/${capability?.repo ?? 'zhongluo3543/Honk-Android-App'}/releases/tag/${latestVersion ?? currentVersion}`,
     published_at: observedAt,
     notes: 'Demo core update release notes.',
     asset_size_bytes: '26214400',
