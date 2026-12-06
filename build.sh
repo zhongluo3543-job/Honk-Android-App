@@ -106,10 +106,6 @@ fi
 cargo build --release -p honk-core --no-default-features --features "$FEATURES" \
     --target aarch64-unknown-linux-musl "$@"
 
-# Build the standalone Wi-Fi supervisor used by the Honk Only Android app.
-cargo build --release --locked --manifest-path "$ROOT/boxproxy/Cargo.toml" -p honk-wifid \
-    --target aarch64-unknown-linux-musl
-
 # Build boxctl with the same Android ARM64 musl cross-compilation environment.
 # The native API invokes this binary for Doona Service Control operations.
 cargo build --release --locked --manifest-path "$ROOT/boxproxy/Cargo.toml" -p boxctl \
