@@ -54,6 +54,7 @@ export function CoreUpdateCard() {
   const available = capability?.available === true;
 
   const [status, setStatus] = useState<CoreUpdateStatus | null>(null);
+  const statusRef = useRef<CoreUpdateStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -76,11 +77,12 @@ export function CoreUpdateCard() {
       const controller = new AbortController();
       active.current = controller;
       if (refresh) setChecking(true);
-      else setLoading(prev => prev && !status);
+      else setLoading(prev => prev && !statusRef.current);
       setError(null);
       try {
         const next = await api.coreUpdateStatus(refresh, controller.signal);
         if (!mounted.current || controller.signal.aborted) return;
+        statusRef.current = next;
         setStatus(next);
         if (announce && next.latest_version) {
           toast(
@@ -101,15 +103,20 @@ export function CoreUpdateCard() {
         }
       }
     },
-    [api, status, t]
+    [api, t]
   );
 
   useEffect(() => {
     if (!available) return;
-    void load(false);
-    // Initial read once when capability becomes available or api changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [available, api]);
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void load(false);
+    });
+    return () => {
+      cancelled = true;
+      active.current?.abort();
+    };
+  }, [available, load]);
 
   if (!available) return null;
 
