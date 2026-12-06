@@ -38,9 +38,19 @@ carried forward.
   `device-unlocked`.
 - A boot-completed receiver starts `boxctl monitor` without starting
   honk-core, so enabled Service Control policies can resume after reboot.
-- The managed backend exposes authenticated settings, status and event APIs:
+- The managed BoxProxy backend exposes authenticated settings, status and event APIs:
   `/api/v1/service-control/settings`, `/api/v1/service-control/status`,
-  and `/api/v1/service-control/event`. These are ready for Doona UI wiring.
+  and `/api/v1/service-control/event`.
+- Honk's native API now exposes the same controls under
+  `/api/v1/x-honk/service-control/{settings,status,event}`, protected by
+  the native API's existing authentication and request-boundary middleware.
+  The bridge resolves the sibling `boxctl` binary beside the running
+  `honk-core`, and applies settings through the existing validated CLI path.
+- Doona's Settings page now includes a localized Service Control card with
+  the master switch, cron start/stop fields, four Wi-Fi connect/disconnect
+  rules with SSID/BSSID matching, four lock/unlock actions, and live
+  boxctl status. Settings edits are saved through the supervisor's validated
+  apply path; status is polled separately so unsaved edits are not overwritten.
 - Service Control event evaluation and settings writes share the same
   lifecycle operation lock; the core's actual process state is checked before
   start/stop operations.
