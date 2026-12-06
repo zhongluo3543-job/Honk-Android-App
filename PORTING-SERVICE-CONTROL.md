@@ -52,9 +52,20 @@ carried forward.
   The parser recognizes common AOSP state fields; OEM-specific output still
   needs verification on the target device.
 - Doona UI still needs native settings controls and state reconciliation.
-- The current branch still needs a full ARM64 APK build and root-device
-  verification. The build requires the matching original BoxProxy Honk v274
-  base APK; a patched APK must not be used as the base.
+- The uploaded clean BoxProxy v274 APK uses package `com.boxproxy.box`,
+  while the Wcoom v1.0.13 integrated APK uses `com.boxproxy.honk`. They are
+  different application identities; the clean BoxProxy APK is useful as a
+  comparison reference, but is not a safe direct base for the Honk build.
+- An incremental build path now starts from the published Wcoom v1.0.13
+  `BoxProxy-honk-arm64.apk`, preserves its nine existing backend hooks,
+  replaces the complete `classes2.dex` SDK with the current SDK (including
+  Service Control receivers), patches only the boot manifest receiver, and
+  rebuilds the current ARM64 Rust backend binaries.
+- Run `bash build-incremental-boxproxy-apk.sh` in the project build
+  environment. It downloads the pinned Wcoom v1.0.13 release APK when
+  `BASE_APK` is not supplied. The resulting APK still requires Android
+  installation and root-device verification; source/CI checks do not prove
+  runtime behavior.
 
 ## Porting constraints
 AsteriskBOX's Kotlin/Compose implementation cannot be copied blindly
@@ -74,3 +85,20 @@ until both trigger handling and real core state have been verified.
 6. ARM64 Android build succeeds and resulting APK is installable.
 7. Root-device test verifies Wi-Fi direct/proxy behavior only as
    configured; Android Private DNS remains user-controlled.
+
+
+## Incremental Wcoom APK build
+
+The uploaded clean BoxProxy APK and the Wcoom integrated APK have different
+package names. The clean APK is retained for comparison only. The supported
+incremental packaging path is:
+
+```sh
+bash build-incremental-boxproxy-apk.sh
+```
+
+Optional overrides: `BASE_APK`, `APKTOOL_JAR`, `OUTPUT_APK`, and the
+standard signing variables `KEYSTORE_PATH`, `KEY_ALIAS`, and `KEY_PASS`.
+The script refuses a base APK without the Wcoom startup hook and existing
+`classes2.dex`, so it cannot silently reapply the nine backend hooks or
+create a duplicate DEX entry.
