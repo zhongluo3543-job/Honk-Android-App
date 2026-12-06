@@ -9,6 +9,21 @@ const card = settingsCard('serviceControl');
 const ruleKeys = ['connectStart', 'connectStop', 'disconnectStart', 'disconnectStop'] as const;
 type RuleKey = (typeof ruleKeys)[number];
 
+function cloneSettings(value: ServiceControlSettings): ServiceControlSettings {
+  return {
+    ...value,
+    schedule: {...value.schedule},
+    wifi: {
+      ...value.wifi,
+      connectStart: {...value.wifi.connectStart, ssids: [...value.wifi.connectStart.ssids], bssids: [...value.wifi.connectStart.bssids]},
+      connectStop: {...value.wifi.connectStop, ssids: [...value.wifi.connectStop.ssids], bssids: [...value.wifi.connectStop.bssids]},
+      disconnectStart: {...value.wifi.disconnectStart, ssids: [...value.wifi.disconnectStart.ssids], bssids: [...value.wifi.disconnectStart.bssids]},
+      disconnectStop: {...value.wifi.disconnectStop, ssids: [...value.wifi.disconnectStop.ssids], bssids: [...value.wifi.disconnectStop.bssids]}
+    },
+    keyguard: {...value.keyguard}
+  };
+}
+
 function listText(values: string[]) {
   return values.join(', ');
 }
@@ -21,13 +36,14 @@ export function ServiceControlSettingsCard() {
   const model = useServiceControl();
   const [draft, setDraft] = useState<ServiceControlSettings | null>(null);
   useEffect(() => {
-    if (model.settings) setDraft(JSON.parse(JSON.stringify(model.settings)) as ServiceControlSettings);
+    if (model.settings) setDraft(cloneSettings(model.settings));
   }, [model.settings]);
   const update = (change: (current: ServiceControlSettings) => ServiceControlSettings) =>
     setDraft(current => current ? change(current) : current);
   const updateRule = (key: RuleKey, change: (rule: ServiceControlRule) => ServiceControlRule) =>
     update(current => ({...current, wifi: {...current.wifi, [key]: change(current.wifi[key])}}));
-  const dirty = !!draft && !!model.settings && JSON.stringify(draft) !== JSON.stringify(model.settings);
+  const baseline = model.settings;
+  const dirty = !!draft && !!baseline && JSON.stringify(draft) !== JSON.stringify(baseline);
   const save = () => {
     if (draft && dirty && !model.busy) void model.save(draft).catch(() => {});
   };
@@ -151,7 +167,7 @@ export function ServiceControlSettingsCard() {
               {t('settings.apply')}
             </Button>
             {dirty && (
-              <Button isDisabled={model.busy} onPress={() => setDraft(JSON.parse(JSON.stringify(model.settings)) as ServiceControlSettings)}>
+              <Button isDisabled={model.busy} onPress={() => baseline && setDraft(cloneSettings(baseline))}>
                 {t('config.discard')}
               </Button>
             )}
