@@ -250,11 +250,20 @@ jobs:
       - uses: pnpm/action-setup@v5
         with:
           package_json_file: webui/package.json
-      - uses: android-actions/setup-android@v3
-      - name: Install Android build tools
+      - name: Configure preinstalled Android SDK
         run: |
-          sdkmanager "platform-tools" "build-tools;35.0.0"
-          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          test -d "$SDK_ROOT" || { echo "Android SDK not found at $SDK_ROOT" >&2; exit 1; }
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER" || { echo "sdkmanager not found under $SDK_ROOT/cmdline-tools" >&2; exit 1; }
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" "platform-tools" "build-tools;35.0.0"
       - name: Install pinned Apktool
         run: |
           mkdir -p "$RUNNER_TEMP/apktool"
