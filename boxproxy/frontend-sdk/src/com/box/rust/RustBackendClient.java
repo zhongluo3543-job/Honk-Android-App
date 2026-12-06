@@ -134,11 +134,14 @@ public final class RustBackendClient {
                 }
                 output.getFD().sync();
             } finally {
-                if (input != null) {
-                    input.close();
-                }
-                if (output != null) {
-                    output.close();
+                try {
+                    if (input != null) {
+                        input.close();
+                    }
+                } finally {
+                    if (output != null) {
+                        output.close();
+                    }
                 }
             }
             if (!expected.equals(sha256FileLocalFallback(temporary))) {
