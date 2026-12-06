@@ -262,7 +262,12 @@ jobs:
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          # sdkmanager exits successfully after consuming the license stream; `yes`
+          # then receives SIGPIPE. Do not let pipefail mistake that expected SIGPIPE
+          # for a license-acceptance failure.
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
           "$SDKMANAGER" "platform-tools" "build-tools;35.0.0"
       - name: Install pinned Apktool
         run: |
