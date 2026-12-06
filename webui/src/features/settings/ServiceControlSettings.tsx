@@ -79,7 +79,7 @@ export function ServiceControlSettingsCard() {
               onChange={enabled => update(current => ({...current, enabled}))}
             />
           </div>
-          <div className="rp-ops-group">
+          <div className="rp-ops-group" data-setting="serviceControlSchedule">
             <span className="rp-label">{t('settings.serviceControlSchedule')}</span>
             <Switch
               aria-label={t('settings.serviceControlSchedule')}
@@ -102,7 +102,7 @@ export function ServiceControlSettingsCard() {
               />
             </Toolbar>
           </div>
-          <div className="rp-ops-group">
+          <div className="rp-ops-group" data-setting="serviceControlWifi">
             <span className="rp-label">{t('settings.serviceControlWifi')}</span>
             <Switch
               aria-label={t('settings.serviceControlWifi')}
@@ -137,7 +137,7 @@ export function ServiceControlSettingsCard() {
               </div>
             ))}
           </div>
-          <div className="rp-ops-group">
+          <div className="rp-ops-group" data-setting="serviceControlKeyguard">
             <span className="rp-label">{t('settings.serviceControlKeyguard')}</span>
             <Switch
               aria-label={t('settings.serviceControlKeyguard')}
