@@ -59,7 +59,8 @@ test -x /usr/bin/llvm-ar-18 || { echo "ERROR: llvm-ar-18 is required" >&2; exit 
 for lib in libc++.a libc++abi.a libubsan_rt.a libcompiler_rt.a; do
     test -s "$TOOL/lib/$lib" || { echo "ERROR: missing $TOOL/lib/$lib" >&2; exit 1; }
 done
-REBUILD_WEBUI=1 ZIG_LIB="$ZIG_LIB" bash "$ROOT/build.sh"
+rustup target add --toolchain 1.100.0 aarch64-unknown-linux-musl
+env -u RUSTFLAGS RUSTUP_TOOLCHAIN=1.100.0 REBUILD_WEBUI=1 ZIG_LIB="$ZIG_LIB" bash "$ROOT/build.sh"
 HONK_CORE="$ROOT/src/target/aarch64-unknown-linux-musl/release/honk-core"
 test -s "$HONK_CORE" || { echo "ERROR: Honk core build did not produce $HONK_CORE" >&2; exit 1; }
 file "$HONK_CORE"
