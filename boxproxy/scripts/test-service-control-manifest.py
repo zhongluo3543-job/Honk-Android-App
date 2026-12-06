@@ -36,7 +36,6 @@ def main() -> None:
         assert 'package="com.boxproxy.honk.only"' in result
         assert 'package="com.boxproxy.honk"' not in result
         assert result.count("android.permission.RECEIVE_BOOT_COMPLETED") == 1
-        assert 'package="com.boxproxy.honk.only"' in result
         assert result.count("com.box.rust.ServiceControlBootReceiver") == 1
         assert "android.intent.action.BOOT_COMPLETED" in result
         assert result.index("android.permission.RECEIVE_BOOT_COMPLETED") < result.index("<application")
@@ -69,6 +68,7 @@ def main() -> None:
         second = subprocess.run(command, check=False, capture_output=True, text=True)
         assert second.returncode == 0, second.stdout + second.stderr
         result = (root / "AndroidManifest.xml").read_text(encoding="utf-8")
+        assert 'package="com.boxproxy.honk.only"' in result
         assert result.count("com.box.rust.ServiceControlBootReceiver") == 1
         assert "Incremental mode: preserving all 9 existing Wcoom backend hooks" in second.stdout
 
