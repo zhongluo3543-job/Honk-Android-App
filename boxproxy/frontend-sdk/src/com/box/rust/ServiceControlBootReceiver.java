@@ -12,7 +12,7 @@ public final class ServiceControlBootReceiver extends BroadcastReceiver {
             return;
         }
         PendingResult pending = goAsync();
-        Thread worker = new Thread(new ServiceControlBootTask(pending), "boxproxy-service-control-boot");
+        Thread worker = new Thread(new ServiceControlBootTask(context, pending), "boxproxy-service-control-boot");
         worker.start();
     }
 }
