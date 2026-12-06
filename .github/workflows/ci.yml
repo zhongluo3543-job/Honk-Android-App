@@ -288,6 +288,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/apktool"
           curl -fL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/apktool/apktool.jar" https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
           echo "APKTOOL_JAR=$RUNNER_TEMP/apktool/apktool.jar" >> "$GITHUB_ENV"
+      - name: Install nightly Rust source for Honk eBPF build
+        run: |
+          rustup toolchain install nightly-2026-10-20 --profile minimal --component rust-src
       - name: Build ARM64 APK
         env:
           BASE_APK: "$RUNNER_TEMP/wcoom-v1.0.13.apk"
