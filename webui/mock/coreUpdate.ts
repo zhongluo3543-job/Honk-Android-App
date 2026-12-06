@@ -8,7 +8,7 @@ export function createCoreUpdate(capabilities: Capabilities, faults: boolean) {
   const capability = coreUpdateCapability(capabilities);
   const available = capability?.available === true;
   let currentVersion = 'v1.0.5';
-  let latestVersion: string | null = 'v1.0.6';
+  const latestVersion: string | null = 'v1.0.6';
   let checkedAt: string | null = observedAt;
   let source: CoreUpdateStatus['source'] = 'github_api';
 
