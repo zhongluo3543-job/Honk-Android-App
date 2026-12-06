@@ -90,6 +90,16 @@ fn resolve_iface(status:Option<&str>)->String{
             }
         }
     }
+    if let Some(text)=output("ip",&["route"]){
+        for line in text.lines(){
+            let fields:Vec<&str>=line.split_whitespace().collect();
+            if fields.first()==Some(&"default"){
+                if let Some(i)=fields.iter().position(|v|*v=="dev"){
+                    if let Some(v)=fields.get(i+1){if is_wifi_iface(v){return (*v).to_string();}}
+                }
+            }
+        }
+    }
     "wlan0".into()
 }
 fn observe()->Observation{
@@ -117,8 +127,14 @@ fn observe()->Observation{
     let status_connected=status.as_deref().map(|t|t.lines().any(|l|{
         let x=l.trim(); x.starts_with("Wifi is connected to ")||x.contains("Supplicant state: COMPLETED")
     })).unwrap_or(false);
+    let legacy_ip_connected = if status.is_none() {
+        output("ip",&["addr","show",&iface]).map(|text|text.lines().any(|line|{
+            let line=line.trim();
+            line.starts_with("inet ") || (line.starts_with("inet6 ") && line.contains(" scope global"))
+        })).unwrap_or(false)
+    } else { false };
     let identity=ssid.as_deref().map(valid_ssid).unwrap_or(false)||bssid.is_some();
-    let connected=identity&&(status_connected||link_connected);
+    let connected=(identity&&(status_connected||link_connected))||legacy_ip_connected;
     Observation{connected,ssid:if connected{ssid}else{None},bssid:if connected{bssid}else{None},iface}
 }
 fn load_settings()->Settings{
