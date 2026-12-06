@@ -1,21 +1,23 @@
 use super::*;
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 pub(super) fn ensure_schema(conn: &Connection) -> Result<()> {
     let current: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(|err| format!("read database schema version failed: {err}"))?;
     if current >= SCHEMA_VERSION {
-        return Ok(());
+        return ensure_runtime_profile(conn);
     }
 
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|err| format!("begin database schema migration failed: {err}"))?;
-    let migration = migrate_schema(conn, current).and_then(|()| {
-        conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
-            .map_err(|err| format!("update database schema version failed: {err}"))
-    });
+    let migration = migrate_schema(conn, current)
+        .and_then(|()| ensure_runtime_profile(conn))
+        .and_then(|()| {
+            conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
+                .map_err(|err| format!("update database schema version failed: {err}"))
+        });
     match migration {
         Ok(()) => conn
             .execute_batch("COMMIT")
@@ -257,6 +259,34 @@ fn migrate_v4(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+fn ensure_runtime_profile(conn: &Connection) -> Result<()> {
+    // Honk Only can ship with a valid database schema but no App-created
+    // runtime_profile row. Seed a conservative Honk profile exactly once.
+    // INSERT OR IGNORE is deliberate: never overwrite a user's existing row.
+    conn.execute(
+        r#"
+        INSERT OR IGNORE INTO runtime_profile (
+            id, core_name, mode, proxy_mode, auto_sync_config, performance_mode,
+            clean_vendor_firewall, ipv6_mode, config_name, tproxy_port, redir_port,
+            quic, mihomo_dns_forward, mihomo_dns_port, proxy_tcp, proxy_udp,
+            dns_hijack_tcp, dns_hijack_udp, dns_hijack_mode, cgroup_memcg,
+            memcg_limit, taskset_cpu, allow_cpu, cgroup_blkio, weight, bypass_cn,
+            tun_device, fake_ip_range, fake_ip6_range, boot_auto_start
+        ) VALUES (
+            1, 'honk', 'tproxy', 'core', 0, 0,
+            0, 'enable', 'config.dae', '12345', '12346',
+            'disable', 'disable', '', 1, 1,
+            0, 0, 'disable', 0,
+            '', 0, '', 0, '100', 0,
+            '', '', '', 0
+        )
+        "#,
+        [],
+    )
+    .map_err(|err| format!("initialize default runtime profile failed: {err}"))?;
+    Ok(())
+}
+
 fn ensure_columns(conn: &Connection, table: &str, columns: &[(&str, &str)]) -> Result<()> {
     let existing = table_columns(conn, table)?;
     for (column, definition) in columns {
@@ -290,6 +320,54 @@ fn table_columns(conn: &Connection, table: &str) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn creates_missing_honk_profile_for_fresh_database_and_preserves_it() {
+        let conn = Connection::open_in_memory().unwrap();
+
+        ensure_schema(&conn).unwrap();
+
+        let (core, config, port): (String, String, String) = conn
+            .query_row(
+                "SELECT core_name, config_name, tproxy_port FROM runtime_profile WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(core, "honk");
+        assert_eq!(config, "config.dae");
+        assert_eq!(port, "12345");
+
+        conn.execute(
+            "UPDATE runtime_profile SET core_name = 'sing-box' WHERE id = 1",
+            [],
+        )
+        .unwrap();
+        ensure_schema(&conn).unwrap();
+
+        let core: String = conn
+            .query_row("SELECT core_name FROM runtime_profile WHERE id = 1", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(core, "sing-box");
+    }
+
+    #[test]
+    fn backfills_profile_in_existing_version_four_database() {
+        let conn = Connection::open_in_memory().unwrap();
+        initialize_schema(&conn).unwrap();
+        conn.execute_batch("PRAGMA user_version = 4").unwrap();
+
+        ensure_schema(&conn).unwrap();
+
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM runtime_profile WHERE id = 1", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 5);
+    }
 
     #[test]
     fn migrates_version_one_schema_once_and_updates_user_version() {
