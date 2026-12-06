@@ -131,6 +131,8 @@ fi
 
 echo "=== [7/7] Verify APK ==="
 apksigner verify --verbose --print-certs "$FINAL_APK"
+BADGING="$(aapt dump badging "$FINAL_APK")"
+grep -q "package: name=\x27com.boxproxy.honk.only\x27" <<< "$BADGING" || { echo "ERROR: final APK package ID is not com.boxproxy.honk.only" >&2; exit 1; }
 python3 - "$FINAL_APK" <<'PYEOF'
 import sys, zipfile
 p = sys.argv[1]
