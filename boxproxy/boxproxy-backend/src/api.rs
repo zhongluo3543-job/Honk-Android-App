@@ -275,7 +275,6 @@ fn service_control_status_payload(stdout: &str) -> Value {
         "raw": stdout,
     })
 }
-}
 
 pub async fn get_service_status(State(state): State<Arc<BackendState>>) -> Json<Value> {
     let st = state.clone();
