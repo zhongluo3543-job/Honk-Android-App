@@ -1,4 +1,4 @@
-name: Build Honk Core + Wi-Fi Supervisor (ARM64)
+name: Build Honk Core + Wi-Fi Supervisor + boxctl (ARM64)
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-core:
-    name: Build standalone Honk Core and Wi-Fi supervisor for Android ARM64
+    name: Build Honk Core, Wi-Fi supervisor and boxctl for Android ARM64
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -78,6 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           bash build.sh
+          cargo +1.100.0 build --release --locked --manifest-path boxproxy/Cargo.toml -p boxctl --target aarch64-unknown-linux-musl
           test -d src/target/doona-embedded
           test -d src/target/doona-embedded-lite
           CORE="src/target/aarch64-unknown-linux-musl/release/honk-core"
@@ -89,18 +90,23 @@ jobs:
           test -s "$WATCHER"
           file "$WATCHER"
           install -m 0755 "$WATCHER" dist/honk-wifid-android-arm64
-          (cd dist && sha256sum honk-core-android-arm64 honk-wifid-android-arm64 > SHA256SUMS.txt)
-          printf 'source_branch=main\nsource_commit=%s\nfeatures=ebpf,rprx,clash-api,native-ui,jemalloc\n' "$(git rev-parse HEAD)" > dist/BUILD_INFO.txt
+          BOXCTL="boxproxy/target/aarch64-unknown-linux-musl/release/boxctl"
+          test -s "$BOXCTL"
+          file "$BOXCTL"
+          install -m 0755 "$BOXCTL" dist/boxctl-android-arm64
+          (cd dist && sha256sum honk-core-android-arm64 honk-wifid-android-arm64 boxctl-android-arm64 > SHA256SUMS.txt)
+          printf 'source_branch=main\\nsource_commit=%s\\nfeatures=ebpf,rprx,clash-api,native-ui,jemalloc\\ncomponents=honk-core,honk-wifid,boxctl\\n' "$(git rev-parse HEAD)" > dist/BUILD_INFO.txt
           ls -lh dist/
 
-      - name: Upload matched Core and Wi-Fi supervisor artifacts
+      - name: Upload matched Core, Wi-Fi supervisor, boxctl and metadata
         uses: actions/upload-artifact@v6
         with:
-          name: honk-core-and-wifid-android-arm64
+          name: honk-core-wifid-boxctl-android-arm64
           path: |
             dist/honk-core-android-arm64
-            dist/SHA256SUMS.txt
             dist/honk-wifid-android-arm64
+            dist/boxctl-android-arm64
+            dist/SHA256SUMS.txt
             dist/BUILD_INFO.txt
           if-no-files-found: error
           retention-days: 30
