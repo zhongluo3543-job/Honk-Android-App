@@ -201,7 +201,14 @@ jobs:
 
   build-android-apk:
     name: Build BoxProxy Honk Service Control APK (ARM64)
-    if: github.ref == 'refs/heads/clean-rebuild-service-control'
+    if: >-
+      always() && github.ref == 'refs/heads/clean-rebuild-service-control' &&
+      needs.detect-changes.result == 'success' &&
+      needs.repo-hygiene.result == 'success' &&
+      (needs.rust-core-tests.result == 'success' || needs.rust-core-tests.result == 'skipped') &&
+      needs.boxproxy-rust.result == 'success' &&
+      needs.android-sdk-check.result == 'success' &&
+      needs.webui-checks.result == 'success'
     needs:
       - detect-changes
       - repo-hygiene
