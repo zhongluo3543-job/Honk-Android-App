@@ -89,7 +89,7 @@ jobs:
           test -s "$WATCHER"
           file "$WATCHER"
           install -m 0755 "$WATCHER" dist/honk-wifid-android-arm64
-          sha256sum dist/honk-core-android-arm64 dist/honk-wifid-android-arm64 > dist/SHA256SUMS.txt
+          (cd dist && sha256sum honk-core-android-arm64 honk-wifid-android-arm64 > SHA256SUMS.txt)
           printf 'source_branch=main\nsource_commit=%s\nfeatures=ebpf,rprx,clash-api,native-ui,jemalloc\n' "$(git rev-parse HEAD)" > dist/BUILD_INFO.txt
           ls -lh dist/
 
