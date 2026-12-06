@@ -355,6 +355,8 @@ mod tests {
     fn backfills_profile_in_existing_version_four_database() {
         let conn = Connection::open_in_memory().unwrap();
         initialize_schema(&conn).unwrap();
+        migrate_v2(&conn).unwrap();
+        migrate_v4(&conn).unwrap();
         conn.execute_batch("PRAGMA user_version = 4").unwrap();
 
         ensure_schema(&conn).unwrap();
