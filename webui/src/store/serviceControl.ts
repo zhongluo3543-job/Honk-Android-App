@@ -1,18 +1,18 @@
 import {useCallback} from 'react';
 import {getApi} from '../api/index';
-import type {ServiceControlEvent, ServiceControlSettings} from '../api/serviceControl';
+import type {ServiceControlEvent, ServiceControlSettings, ServiceControlStatus} from '../api/serviceControl';
 import {poll} from './cadence';
 import {useAction} from './action';
 import {useResource} from './resource';
 
 export function useServiceControl(enabled = true) {
   const api = getApi();
-  const settings = useResource({
+  const settings = useResource<ServiceControlSettings>({
     key: ['serviceControlSettings'],
     every: 0,
     fetch: signal => api.serviceControlSettings(signal)
   }, {enabled});
-  const status = useResource({
+  const status = useResource<ServiceControlStatus>({
     key: ['serviceControlStatus'],
     every: poll.background,
     fetch: signal => api.serviceControlStatus(signal)
