@@ -47,7 +47,19 @@ export function ModeApply({
 }: {
   model: Pick<
     ModeCardsModel,
-    'mode' | 'modes' | 'writable' | 'targetWritable' | 'dirty' | 'modeDirty' | 'targetDirty' | 'incomplete' | 'targetIncomplete' | 'busy' | 'apply' | 'applyMode' | 'applyTarget'
+    | 'mode'
+    | 'modes'
+    | 'writable'
+    | 'targetWritable'
+    | 'dirty'
+    | 'modeDirty'
+    | 'targetDirty'
+    | 'incomplete'
+    | 'targetIncomplete'
+    | 'busy'
+    | 'apply'
+    | 'applyMode'
+    | 'applyTarget'
   >;
   scope?: ApplyScope;
 }) {

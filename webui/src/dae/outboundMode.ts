@@ -16,7 +16,10 @@ function routingFallbackLine(text: string, block: TextBlock, tokens: TextToken[]
     if ((key !== 'fallback' && key !== 'default') || lineTokens.length < 3 || text.slice(lineTokens[1].from, lineTokens[1].to) !== ':') continue;
     const valueFrom = lineTokens[2].from;
     const valueTo = lineTokens.at(-1)!.to;
-    const raw = text.slice(valueFrom, valueTo).replace(/\(must\)\s*$/, '').trim();
+    const raw = text
+      .slice(valueFrom, valueTo)
+      .replace(/\(must\)\s*$/, '')
+      .trim();
     return {
       valueFrom,
       valueTo,

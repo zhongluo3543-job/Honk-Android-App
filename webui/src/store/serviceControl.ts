@@ -6,25 +6,33 @@ import {useResource} from './resource';
 
 export function useServiceControl(enabled = true) {
   const api = getApi();
-  const settings = useResource<ServiceControlSettings>({
-    key: ['serviceControlSettings'],
-    every: 0,
-    fetch: signal => api.serviceControlSettings(signal)
-  }, {enabled});
-  const status = useResource<ServiceControlStatus>({
-    key: ['serviceControlStatus'],
-    every: poll.background,
-    fetch: signal => api.serviceControlStatus(signal)
-  }, {enabled});
+  const settings = useResource<ServiceControlSettings>(
+    {
+      key: ['serviceControlSettings'],
+      every: 0,
+      fetch: signal => api.serviceControlSettings(signal)
+    },
+    {enabled}
+  );
+  const status = useResource<ServiceControlStatus>(
+    {
+      key: ['serviceControlStatus'],
+      every: poll.background,
+      fetch: signal => api.serviceControlStatus(signal)
+    },
+    {enabled}
+  );
   const action = useAction<'save' | 'event'>({rethrow: true});
-  const save = (value: ServiceControlSettings) => action.run('save', async signal => {
-    await api.putServiceControlSettings(value, signal);
-    await Promise.all([settings.refetch(), status.refetch()]);
-  });
-  const dispatch = (event: ServiceControlEvent) => action.run('event', async signal => {
-    await api.postServiceControlEvent(event, signal);
-    await status.refetch();
-  });
+  const save = (value: ServiceControlSettings) =>
+    action.run('save', async signal => {
+      await api.putServiceControlSettings(value, signal);
+      await Promise.all([settings.refetch(), status.refetch()]);
+    });
+  const dispatch = (event: ServiceControlEvent) =>
+    action.run('event', async signal => {
+      await api.postServiceControlEvent(event, signal);
+      await status.refetch();
+    });
   return {
     settings: settings.data,
     status: status.data,

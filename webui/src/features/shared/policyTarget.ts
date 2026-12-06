@@ -74,16 +74,11 @@ export function resolvePolicyState({
   ruleFallback: string;
   savedTarget: string;
 }): PolicyHubState {
-  const hubGroupMembers = (hubDetail?.members ?? [])
-    .filter(member => member.kind === 'group')
-    .map(member => ({id: member.id, name: member.name}));
+  const hubGroupMembers = (hubDetail?.members ?? []).filter(member => member.kind === 'group').map(member => ({id: member.id, name: member.name}));
 
   if (hub && hubGroupMembers.length > 0) {
     const selectedId =
-      hubDetail?.runtime.selection.tcp?.member_id ??
-      hubDetail?.runtime.selection.udp?.member_id ??
-      hub.selection.tcp_member_id ??
-      hub.selection.udp_member_id;
+      hubDetail?.runtime.selection.tcp?.member_id ?? hubDetail?.runtime.selection.udp?.member_id ?? hub.selection.tcp_member_id ?? hub.selection.udp_member_id;
     const hubActive = hubGroupMembers.find(member => member.id === selectedId)?.name ?? groups.find(group => group.id === selectedId)?.name ?? '';
     const options = hubGroupMembers.map(member => ({id: member.name, label: member.name}));
     if (current.mode === 'global' && current.target && !options.some(option => option.id === current.target)) {

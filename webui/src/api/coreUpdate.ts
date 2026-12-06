@@ -10,9 +10,7 @@ export type CoreUpdateCapability = {
 };
 
 // Reads x-honk.core_update from either a normalized Capabilities object or a raw Capabilities['resources'] map.
-export function coreUpdateCapability(
-  source: Pick<Capabilities, 'extensions'> | Capabilities['resources'] | undefined
-): CoreUpdateCapability | null {
+export function coreUpdateCapability(source: Pick<Capabilities, 'extensions'> | Capabilities['resources'] | undefined): CoreUpdateCapability | null {
   if (!source || typeof source !== 'object') return null;
   const honk =
     'extensions' in source

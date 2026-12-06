@@ -56,7 +56,12 @@ export function modeView(
 // already sits beside the mode switch, so only the policy selector repeats it. Null while they can be used or a change is
 // being applied.
 export function modeReasons(
-  {writable, targetWritable = writable, incomplete, status}: Pick<ReturnType<typeof modeView>, 'writable' | 'incomplete' | 'status'> & {targetWritable?: boolean},
+  {
+    writable,
+    targetWritable = writable,
+    incomplete,
+    status
+  }: Pick<ReturnType<typeof modeView>, 'writable' | 'incomplete' | 'status'> & {targetWritable?: boolean},
   busy: boolean,
   t: LabelFn
 ): {mode: string | null; global: string | null} {

@@ -391,8 +391,7 @@ export function createApi(base: string, token?: string, clock: ServerClock = cre
     rules: async signal => read(await client.GET('/api/v1/rules', {signal})),
     dnsRules: async signal => read(await client.GET('/api/v1/dns/rules', {signal})),
     updateGeodata: async signal => accepted(await starts.POST('/api/v1/geodata/update', {signal})),
-    serviceControlSettings: async signal =>
-      read(await client.GET('/api/v1/x-honk/service-control/settings', {signal})).settings,
+    serviceControlSettings: async signal => read(await client.GET('/api/v1/x-honk/service-control/settings', {signal})).settings,
     putServiceControlSettings: async (settings, signal) => {
       await client.PUT('/api/v1/x-honk/service-control/settings', {body: settings, signal});
     },

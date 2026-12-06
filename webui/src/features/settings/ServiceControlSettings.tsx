@@ -28,7 +28,14 @@ function listText(values: string[]) {
   return values.join(', ');
 }
 function parseList(value: string) {
-  return [...new Set(value.split(/[\n,]/).map(item => item.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      value
+        .split(/[\n,]/)
+        .map(item => item.trim())
+        .filter(Boolean)
+    )
+  ];
 }
 
 export function ServiceControlSettingsCard() {
@@ -45,14 +52,22 @@ export function ServiceControlSettingsCard() {
     update(value => ({...value, wifi: {...value.wifi, [key]: change(value.wifi[key])}}));
   const dirty = !!draft && !!baseline && JSON.stringify(draft) !== JSON.stringify(baseline);
   const save = () => {
-    if (draft && dirty && !model.busy) void model.save(draft).then(() => setDraft(null)).catch(() => {});
+    if (draft && dirty && !model.busy)
+      void model
+        .save(draft)
+        .then(() => setDraft(null))
+        .catch(() => {});
   };
-  const ruleTitle = (key: RuleKey) => t(
-    key === 'connectStart' ? 'settings.serviceControlConnectStart'
-      : key === 'connectStop' ? 'settings.serviceControlConnectStop'
-        : key === 'disconnectStart' ? 'settings.serviceControlDisconnectStart'
-          : 'settings.serviceControlDisconnectStop'
-  );
+  const ruleTitle = (key: RuleKey) =>
+    t(
+      key === 'connectStart'
+        ? 'settings.serviceControlConnectStart'
+        : key === 'connectStop'
+          ? 'settings.serviceControlConnectStop'
+          : key === 'disconnectStart'
+            ? 'settings.serviceControlDisconnectStart'
+            : 'settings.serviceControlDisconnectStop'
+    );
   return (
     <Card level={2} title={t(card.titleKey)} titleId={card.headingId}>
       <ErrorMessage error={model.error} onRetry={model.retry} />
@@ -64,7 +79,9 @@ export function ServiceControlSettingsCard() {
             <Light tone={model.status.honkCoreRunning ? 'ok' : 'neutral'}>
               {model.status.honkCoreRunning ? t('settings.serviceControlRunning') : t('settings.serviceControlStopped')}
             </Light>
-            <span className="rp-label">{t('settings.serviceControlSupervisor')}: {model.status.serviceControlEnabled ? t('settings.serviceControlOn') : t('settings.serviceControlOff')}</span>
+            <span className="rp-label">
+              {t('settings.serviceControlSupervisor')}: {model.status.serviceControlEnabled ? t('settings.serviceControlOn') : t('settings.serviceControlOff')}
+            </span>
           </div>
         </div>
       )}
@@ -145,12 +162,14 @@ export function ServiceControlSettingsCard() {
               isDisabled={model.busy || !current.enabled}
               onChange={enabled => update(current => ({...current, keyguard: {...current.keyguard, enabled}}))}
             />
-            {([
-              ['lockStart', 'settings.serviceControlLockStart'],
-              ['lockStop', 'settings.serviceControlLockStop'],
-              ['unlockStart', 'settings.serviceControlUnlockStart'],
-              ['unlockStop', 'settings.serviceControlUnlockStop']
-            ] as const).map(([key, label]) => (
+            {(
+              [
+                ['lockStart', 'settings.serviceControlLockStart'],
+                ['lockStop', 'settings.serviceControlLockStop'],
+                ['unlockStart', 'settings.serviceControlUnlockStart'],
+                ['unlockStop', 'settings.serviceControlUnlockStop']
+              ] as const
+            ).map(([key, label]) => (
               <div key={key} className="rp-cluster">
                 <span className="rp-label">{t(label)}</span>
                 <Switch

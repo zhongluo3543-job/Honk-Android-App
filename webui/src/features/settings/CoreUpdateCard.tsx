@@ -179,11 +179,7 @@ export function CoreUpdateCard() {
   };
 
   const sourceLabel =
-    status?.source === 'github_api'
-      ? t('settings.coreUpdateSourceApi')
-      : status?.source === 'github_web'
-        ? t('settings.coreUpdateSourceWeb')
-        : '—';
+    status?.source === 'github_api' ? t('settings.coreUpdateSourceApi') : status?.source === 'github_web' ? t('settings.coreUpdateSourceWeb') : '—';
 
   const currentDisplay = status ? [status.current_version, shortHash(status.current_revision)].filter(Boolean).join(' · ') : '—';
 
@@ -262,11 +258,7 @@ export function CoreUpdateCard() {
             isDisabled={busy || !canApply || !status?.latest_version}
             onPress={() => setConfirmOpen(true)}
           >
-            {applying
-              ? t('settings.coreUpdateApplying')
-              : forceReinstall
-                ? t('settings.coreUpdateReinstall')
-                : t('settings.coreUpdateApply')}
+            {applying ? t('settings.coreUpdateApplying') : forceReinstall ? t('settings.coreUpdateReinstall') : t('settings.coreUpdateApply')}
           </Button>
         </ActionHelp>
       </div>

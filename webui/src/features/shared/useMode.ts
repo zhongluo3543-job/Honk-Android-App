@@ -67,8 +67,7 @@ export function useMode() {
       }),
     [current, groups.data, hub, hubResource.data, ruleFallback, savedTarget]
   );
-  const canSelectHub =
-    policy.usesHub && !!groupsEnabled && resources?.groups.selection !== false && !!hubResource.data?.capabilities.can_select;
+  const canSelectHub = policy.usesHub && !!groupsEnabled && resources?.groups.selection !== false && !!hubResource.data?.capabilities.can_select;
   const targetWritable = current.mode === 'global' ? configWritable : policy.usesHub ? canSelectHub : configWritable;
   // Each write changes the source, which is then checked again. The card keeps its controls meanwhile instead of
   // flashing the read-only status, so the Apply button a screen reader was just told about stays in place.
