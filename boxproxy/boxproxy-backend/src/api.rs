@@ -225,7 +225,7 @@ pub async fn post_service_control_event(
 
 pub async fn get_service_control_status(
     State(state): State<Arc<BackendState>>,
-) -> (StatusCode, Json<ExecResponse>) {
+) -> (StatusCode, Json<Value>) {
     let command = service_control_command(&state, "service-control status");
     let response = execute_shell(
         &state,
@@ -236,12 +236,42 @@ pub async fn get_service_control_status(
         },
     )
     .await;
-    let status = if response.exit_code == 0 {
-        StatusCode::OK
-    } else {
-        StatusCode::INTERNAL_SERVER_ERROR
-    };
-    (status, Json(response))
+    if response.exit_code != 0 {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "ok": false,
+                "exit_code": response.exit_code,
+                "error": response.stderr,
+            })),
+        );
+    }
+
+    // Keep the CLI's human-readable output stable while exposing typed state to
+    // the Android/WebUI clients. Unknown future lines remain available in raw.
+    let mut values = std::collections::BTreeMap::<String, bool>::new();
+    for line in response.stdout.lines() {
+        if let Some((label, value)) = line.split_once(':') {
+            let enabled = match value.trim() {
+                "enabled" | "running" => Some(true),
+                "disabled" | "stopped" => Some(false),
+                _ => None,
+            };
+            if let Some(enabled) = enabled {
+                values.insert(label.trim().replace(' ', "_"), enabled);
+            }
+        }
+    }
+    let status = json!({
+        "ok": true,
+        "service_control_enabled": values.get("service_control").copied().unwrap_or(false),
+        "honk_core_running": values.get("honk_core").copied().unwrap_or(false),
+        "wifi_rules_enabled": values.get("wifi_rules").copied().unwrap_or(false),
+        "schedule_enabled": values.get("schedule").copied().unwrap_or(false),
+        "keyguard_enabled": values.get("keyguard").copied().unwrap_or(false),
+        "raw": response.stdout,
+    });
+    (StatusCode::OK, Json(status))
 }
 
 pub async fn get_service_status(State(state): State<Arc<BackendState>>) -> Json<Value> {
