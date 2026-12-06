@@ -18,42 +18,45 @@ jobs:
     name: Detect affected components
     runs-on: ubuntu-latest
     outputs:
-      honk_core: \${{ steps.filter.outputs.honk_core }}
+      honk_core: ${{ steps.filter.outputs.honk_core }}
+      boxproxy: ${{ steps.filter.outputs.boxproxy }}
+      android_sdk: ${{ steps.filter.outputs.android_sdk }}
+      webui: ${{ steps.filter.outputs.webui }}
+      shell: ${{ steps.filter.outputs.shell }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Check whether Honk core changed
+      - name: Detect changed components
         id: filter
         env:
-          EVENT_NAME: \${{ github.event_name }}
-          BEFORE_SHA: \${{ github.event.before }}
-          BASE_SHA: \${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: \${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$GITHUB_REF_NAME" = "clean-rebuild-service-control" ]; then
-            echo "honk_core=true" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            for key in honk_core boxproxy android_sdk webui shell; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             exit 0
           fi
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            base="$BASE_SHA"
-            head="$HEAD_SHA"
-          else
-            base="$BEFORE_SHA"
-            head="$GITHUB_SHA"
-          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then base="$BASE_SHA"; head="$HEAD_SHA"; else base="$BEFORE_SHA"; head="$GITHUB_SHA"; fi
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
-            echo "honk_core=true" >> "$GITHUB_OUTPUT"
+            for key in honk_core boxproxy android_sdk webui shell; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             exit 0
           fi
-          if git diff --name-only "$base" "$head" | grep -Eq '^(src/|patches/honk-android\.patch$)'; then
-            echo "honk_core=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "honk_core=false" >> "$GITHUB_OUTPUT"
-          fi
+          changed="$(git diff --name-only "$base" "$head")"
+          printf '%s\n' "$changed"
+          has() { printf '%s\n' "$changed" | grep -Eq "$1"; }
+          if has '^(src/|patches/honk-android\.patch$)'; then echo "honk_core=true" >> "$GITHUB_OUTPUT"; else echo "honk_core=false" >> "$GITHUB_OUTPUT"; fi
+          if has '^(boxproxy/(boxctl|boxproxy-backend|boxbpf-rs|boxproxyd)/|boxproxy/Cargo(\.lock|\.toml)$|boxproxy/rust-toolchain\.toml$)'; then echo "boxproxy=true" >> "$GITHUB_OUTPUT"; else echo "boxproxy=false" >> "$GITHUB_OUTPUT"; fi
+          if has '^boxproxy/frontend-sdk/|^boxproxy/scripts/patch-boxproxy-honk\.py$'; then echo "android_sdk=true" >> "$GITHUB_OUTPUT"; else echo "android_sdk=false" >> "$GITHUB_OUTPUT"; fi
+          if has '^webui/'; then echo "webui=true" >> "$GITHUB_OUTPUT"; else echo "webui=false" >> "$GITHUB_OUTPUT"; fi
+          if has '^(build\.sh|build-incremental-boxproxy-apk\.sh|build-boxctl\.sh|build-boxproxy-apk\.sh|toolchain/|lib/|patches/|boxproxy/scripts/|boxproxy/frontend-sdk/)'; then echo "shell=true" >> "$GITHUB_OUTPUT"; else echo "shell=false" >> "$GITHUB_OUTPUT"; fi
 
   repo-hygiene:
+    if: needs.detect-changes.outputs.shell == 'true'
+    needs: detect-changes
     name: Shell Scripts, Line Endings & Patch Integrity
     runs-on: ubuntu-latest
     steps:
@@ -76,6 +79,7 @@ jobs:
 
   rust-core-tests:
     needs: detect-changes
+    if: needs.detect-changes.outputs.honk_core == 'true'
     if: needs.detect-changes.outputs.honk_core == 'true'
     name: Honk Core & Common Unit Tests
     runs-on: ubuntu-latest
@@ -122,6 +126,8 @@ jobs:
           cargo test -p honk-core --lib --features native-api
 
   boxproxy-rust:
+    if: needs.detect-changes.outputs.boxproxy == 'true'
+    needs: detect-changes
     name: BoxProxy Rust Workspace Tests & Clippy
     runs-on: ubuntu-latest
     steps:
@@ -139,6 +145,8 @@ jobs:
           cargo clippy --workspace --all-targets -- -D warnings
 
   android-sdk-check:
+    if: needs.detect-changes.outputs.android_sdk == 'true'
+    needs: detect-changes
     name: Android Frontend SDK Java Compile
     runs-on: ubuntu-latest
     steps:
@@ -162,6 +170,8 @@ jobs:
         run: python3 boxproxy/scripts/test-service-control-manifest.py
 
   webui-checks:
+    if: needs.detect-changes.outputs.webui == 'true'
+    needs: detect-changes
     name: WebUI Typecheck, Lint & Unit Tests
     runs-on: ubuntu-latest
     steps:
@@ -204,11 +214,11 @@ jobs:
     if: >-
       always() && github.ref == 'refs/heads/clean-rebuild-service-control' &&
       needs.detect-changes.result == 'success' &&
-      needs.repo-hygiene.result == 'success' &&
+      (needs.repo-hygiene.result == 'success' || needs.repo-hygiene.result == 'skipped') &&
       (needs.rust-core-tests.result == 'success' || needs.rust-core-tests.result == 'skipped') &&
-      needs.boxproxy-rust.result == 'success' &&
-      needs.android-sdk-check.result == 'success' &&
-      needs.webui-checks.result == 'success'
+      (needs.boxproxy-rust.result == 'success' || needs.boxproxy-rust.result == 'skipped') &&
+      (needs.android-sdk-check.result == 'success' || needs.android-sdk-check.result == 'skipped') &&
+      (needs.webui-checks.result == 'success' || needs.webui-checks.result == 'skipped')
     needs:
       - detect-changes
       - repo-hygiene
@@ -220,6 +230,11 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            boxproxy -> target
+            src -> target
       - name: Install Rust toolchains and ARM64 musl target
         run: |
           rustup toolchain install 1.99.1 --profile minimal
