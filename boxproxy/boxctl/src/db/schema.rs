@@ -372,14 +372,8 @@ mod tests {
     #[test]
     fn migrates_version_one_schema_once_and_updates_user_version() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(
-            "
-            CREATE TABLE runtime_profile (id INTEGER PRIMARY KEY);
-            CREATE TABLE cnip_settings (id INTEGER PRIMARY KEY);
-            PRAGMA user_version = 1;
-            ",
-        )
-        .unwrap();
+        initialize_schema(&conn).unwrap();
+        conn.execute_batch("PRAGMA user_version = 1").unwrap();
 
         ensure_schema(&conn).unwrap();
 
