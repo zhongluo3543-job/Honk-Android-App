@@ -81,7 +81,12 @@ jobs:
           file "$CORE"
           mkdir -p dist
           install -m 0755 "$CORE" dist/honk-core-android-arm64
-          sha256sum dist/honk-core-android-arm64 > dist/SHA256SUMS.txt
+          WATCHER="boxproxy/target/aarch64-unknown-linux-musl/release/honk-wifid"
+          test -s "$WATCHER"
+          file "$WATCHER"
+          install -m 0755 "$WATCHER" dist/honk-wifid-android-arm64
+          sha256sum dist/honk-core-android-arm64 dist/honk-wifid-android-arm64 > dist/SHA256SUMS.txt
+          printf 'source_branch=main\\nsource_commit=%s\\nfeatures=ebpf,rprx,clash-api,native-ui,jemalloc\\n' "$(git rev-parse HEAD)" > dist/BUILD_INFO.txt
           ls -lh dist/
 
       - name: Upload standalone Core artifact
@@ -91,5 +96,7 @@ jobs:
           path: |
             dist/honk-core-android-arm64
             dist/SHA256SUMS.txt
+            dist/honk-wifid-android-arm64
+            dist/BUILD_INFO.txt
           if-no-files-found: error
           retention-days: 30
