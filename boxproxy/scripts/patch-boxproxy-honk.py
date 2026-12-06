@@ -34,7 +34,18 @@ def verify_honk_identity(decoded_dir: Path) -> None:
     lf0 = (decoded_dir / "smali/lf0.smali").read_text(encoding="utf-8")
     if "boxproxy-honk.sh" not in lf0:
         raise RuntimeError("Safety abort: lf0.smali missing com.boxproxy.honk boot script isolation")
-    print("[patch] Verified com.boxproxy.honk identity, manifest, resources & boot script intact")
+    print("[patch] Verified upstream com.boxproxy.honk identity, resources & boot script intact")
+
+
+def patch_application_id(decoded_dir: Path) -> None:
+    path = decoded_dir / "AndroidManifest.xml"
+    manifest = path.read_text(encoding="utf-8")
+    old = 'package="com.boxproxy.honk"'
+    new = 'package="com.boxproxy.honk.only"'
+    if manifest.count(old) != 1:
+        raise RuntimeError("Safety abort: expected exactly one upstream applicationId")
+    path.write_text(manifest.replace(old, new, 1), encoding="utf-8")
+    print("[patch] AndroidManifest.xml: applicationId changed to com.boxproxy.honk.only")
 
 
 def patch_service_control_boot_receiver(decoded_dir: Path) -> None:
@@ -609,6 +620,7 @@ def main() -> int:
         if not app.is_file() or "RustBackendClient;->ensureStarted" not in app.read_text(encoding="utf-8"):
             raise RuntimeError("Incremental base is not a Wcoom-managed Honk APK: AppApplication backend hook missing")
         print("[patch] Incremental mode: preserving all 9 existing Wcoom backend hooks")
+    patch_application_id(decoded_dir)
     patch_service_control_boot_receiver(decoded_dir)
     patch_apktool_yml_and_profiles(decoded_dir)
     patch_app_application(decoded_dir)
