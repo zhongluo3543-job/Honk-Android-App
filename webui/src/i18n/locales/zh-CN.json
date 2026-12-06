@@ -2286,7 +2286,7 @@
   "settings.serviceControlStatus": "当前状态",
   "settings.serviceControlRunning": "Honk 核心运行中",
   "settings.serviceControlStopped": "Honk 核心已停止",
-  "settings.serviceControlSupervisor": "自动化监督器",
+  "settings.serviceControlSupervisor": "策略开关",
   "settings.serviceControlEnabled": "启用服务控制",
   "settings.serviceControlSchedule": "定时计划",
   "settings.serviceControlStartCron": "启动 Cron（分 时 日 月 周）",
