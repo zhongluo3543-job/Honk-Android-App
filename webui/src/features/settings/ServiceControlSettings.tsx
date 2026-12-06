@@ -48,7 +48,7 @@ export function ServiceControlSettingsCard() {
             <Light tone={model.status.honkCoreRunning ? 'ok' : 'neutral'}>
               {model.status.honkCoreRunning ? t('settings.serviceControlRunning') : t('settings.serviceControlStopped')}
             </Light>
-            <span className="rp-label">{t('settings.serviceControlSupervisor')}: {model.status.serviceControlEnabled ? t('ui.on') : t('ui.off')}</span>
+            <span className="rp-label">{t('settings.serviceControlSupervisor')}: {model.status.serviceControlEnabled ? t('settings.serviceControlOn') : t('settings.serviceControlOff')}</span>
           </div>
         </div>
       )}
