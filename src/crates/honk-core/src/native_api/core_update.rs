@@ -25,12 +25,12 @@ use super::{
 use crate::download_route::{self, Detour, Failed, Outbounds};
 use crate::marked_http::{self, Deadline, Reply};
 
-pub(super) const GITHUB_REPO: &str = "Wcoom/honk-android";
+pub(super) const GITHUB_REPO: &str = "zhongluo3543/Honk-Android-App";
 const DEFAULT_API_LATEST_URL: &str =
-    "https://api.github.com/repos/Wcoom/honk-android/releases/latest";
-const DEFAULT_WEB_LATEST_URL: &str = "https://github.com/Wcoom/honk-android/releases/latest";
+    "https://api.github.com/repos/zhongluo3543/Honk-Android-App/releases/latest";
+const DEFAULT_WEB_LATEST_URL: &str = "https://github.com/zhongluo3543/Honk-Android-App/releases/latest";
 const DEFAULT_DOWNLOAD_BASE_URL: &str =
-    "https://github.com/Wcoom/honk-android/releases/download";
+    "https://github.com/zhongluo3543/Honk-Android-App/releases/download";
 const DEFAULT_ASSET_NAME: &str = "honk-core-aarch64-unknown-linux-musl";
 const CHECKSUM_FILE_NAME: &str = "SHA256SUMS.txt";
 
