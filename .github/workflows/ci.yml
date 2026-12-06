@@ -62,7 +62,7 @@ jobs:
       - name: Ensure shell scripts and WebUI NOTICE use LF line endings
         run: |
           for f in build.sh build-boxctl.sh build-boxproxy-apk.sh build-incremental-boxproxy-apk.sh vtest.sh setup-cgroup.sh skill/honk-android/scripts/deploy_honk_android.sh webui/NOTICE; do
-            if grep -q $'\r' "$f"; then
+            if grep -q $'\\r' "$f"; then
               echo "CRLF detected in $f" >&2
               exit 1
             fi
@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           source src/.github/ci/pins.env
           echo "key=$GEOSITE_SHA256-$GEOIP_SHA256" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: ${{ runner.temp }}/geo-assets
           key: geo-${{ steps.geo-pins.outputs.key }}
@@ -102,11 +102,11 @@ jobs:
           geo_dir="$RUNNER_TEMP/geo-assets"
           mkdir -p "$geo_dir"
           if [ ! -f "$geo_dir/geosite.dat" ]; then
-            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$geo_dir/geosite.dat" \
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$geo_dir/geosite.dat" \\
               "https://github.com/v2fly/domain-list-community/releases/download/$GEOSITE_TAG/dlc.dat"
           fi
           if [ ! -f "$geo_dir/geoip.dat" ]; then
-            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$geo_dir/geoip.dat" \
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$geo_dir/geoip.dat" \\
               "https://github.com/v2fly/geoip/releases/download/$GEOIP_TAG/geoip.dat"
           fi
           echo "$GEOSITE_SHA256  $geo_dir/geosite.dat" | sha256sum -c -
@@ -149,10 +149,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/sdk-stubs" "$RUNNER_TEMP/sdk-classes"
-          javac --release 8 -Xlint:-options -d "$RUNNER_TEMP/sdk-stubs" \
+          javac --release 8 -Xlint:-options -d "$RUNNER_TEMP/sdk-stubs" \\
             $(find boxproxy/frontend-sdk/stubs -name "*.java" -print)
-          javac --release 8 -Xlint:-options -cp "$RUNNER_TEMP/sdk-stubs" \
-            -d "$RUNNER_TEMP/sdk-classes" \
+          javac --release 8 -Xlint:-options -cp "$RUNNER_TEMP/sdk-stubs" \\
+            -d "$RUNNER_TEMP/sdk-classes" \\
             $(find boxproxy/frontend-sdk/src -name "*.java" -print)
       - name: Validate APK patcher syntax
         run: python3 -m py_compile boxproxy/scripts/patch-boxproxy-honk.py
