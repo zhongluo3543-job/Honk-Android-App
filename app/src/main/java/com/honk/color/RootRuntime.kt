@@ -14,6 +14,10 @@ data class RootResult(val code: Int, val output: String) {
 object RootRuntime {
     private const val HOME = "/data/adb/honk-only"
     private const val BIN = HOME + "/bin"
+    private const val CONFIG = HOME + "/config.dae"
+    private const val CORE = BIN + "/honk-core"
+    private const val BOXCTL = BIN + "/boxctl"
+    private const val DATA_DIR = HOME + "/honk/data"
     private const val BOOT_SERVICE = "/data/adb/service.d/90-honk-only.sh"
 
     @Volatile private var appContext: Context? = null
@@ -35,7 +39,7 @@ object RootRuntime {
                 .bufferedReader().use { it.readText() }
                 .replace(
                     Regex("data_dir\\s*:\\s*'[^']*'"),
-                    "data_dir: '$HOME/honk/data'"
+                    "data_dir: '$DATA_DIR'"
                 )
             config.writeText(template)
         } catch (error: Exception) {
@@ -66,13 +70,11 @@ object RootRuntime {
             fi
             printf '%s\n' 'Honk 运行文件已部署'
         """.trimIndent()
-        // boxctl always passes --data-dir=$HOME/honk/data; keep global.data_dir identical.
-        val dataDirMigration = root(
-            "if [ -f '$HOME/config.dae' ]; then sed -i -E \"s#^([[:space:]]*data_dir:[[:space:]]*).*$#\\\\1'$HOME/honk/data'#\" '$HOME/config.dae'; fi"
-        )
-        if (!dataDirMigration.ok) return dataDirMigration
         val deployed = root(script)
         if (!deployed.ok) return deployed
+
+        val dataDirMigration = normalizeDataDir()
+        if (!dataDirMigration.ok) return dataDirMigration
         val database = DatabaseBootstrap.ensure(context, HOME, BIN)
         if (!database.ok) return database
         val bootService = installBootService()
@@ -90,6 +92,22 @@ object RootRuntime {
             monitor.code,
             listOf(deployed.output, database.output, bootService.output, monitor.output)
                 .filter { it.isNotBlank() }.joinToString("\n")
+        )
+    }
+
+    private fun normalizeDataDir(): RootResult {
+        val configPath = q(CONFIG)
+        val temporaryPath = q("$CONFIG.data-dir.new")
+        val dataDir = DATA_DIR
+        return root(
+            """
+            set -eu
+            grep -Eq '^[[:space:]]*data_dir[[:space:]]*:' $configPath || { echo 'config.dae 中未找到 global.data_dir'; exit 1; }
+            sed -E 's#^([[:space:]]*data_dir:[[:space:]]*).*#\\1\"$dataDir\"#' $configPath > $temporaryPath
+            chmod 0600 $temporaryPath
+            mv -f $temporaryPath $configPath
+            echo 'global.data_dir 已与 boxctl 运行目录统一'
+            """.trimIndent()
         )
     }
 
@@ -112,8 +130,8 @@ object RootRuntime {
 
     fun status(): RootResult {
         val result = root(
-            "'$BIN/boxctl' --home '$HOME' --core honk --bin-path '$BIN/honk-core' --config '$HOME/config.dae' status && " +
-                "'$BIN/boxctl' --home '$HOME' monitor status"
+            "$BOXCTL --home $HOME --core honk --bin-path $CORE --config $CONFIG status && " +
+                "$BOXCTL --home $HOME monitor status"
         )
         if (!result.ok) return result
         val cleanOutput = result.output.lineSequence().map { line ->
@@ -140,11 +158,11 @@ object RootRuntime {
     )
 
     fun stop(): RootResult = root(
-        "'$BIN/boxctl' --home '$HOME' --core honk --bin-path '$BIN/honk-core' --config '$HOME/config.dae' down"
+        "$BOXCTL --home $HOME --core honk --bin-path $CORE --config $CONFIG down"
     )
 
     fun readConfig(): RootResult = root(
-        "if [ -f '$HOME/config.dae' ]; then cat '$HOME/config.dae'; else echo '配置文件不存在'; exit 1; fi"
+        "if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi"
     )
 
     fun saveConfig(content: String): RootResult {
@@ -152,12 +170,18 @@ object RootRuntime {
         val staged = File(context.filesDir, "config.dae")
         return try {
             staged.writeText(content)
-            root(
-                "if [ -f '$HOME/config.dae' ]; then cp '$HOME/config.dae' '$HOME/config.dae.bak'; fi; " +
-                    "cp ${q(staged.absolutePath)} '$HOME/config.dae.new'; " +
-                    "chmod 0600 '$HOME/config.dae.new'; mv -f '$HOME/config.dae.new' '$HOME/config.dae'; " +
-                    "echo '配置已保存，旧配置备份为 config.dae.bak'"
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
             )
+            if (!saved.ok) return saved
+            normalizeDataDir()
         } catch (error: Exception) {
             RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
         }
