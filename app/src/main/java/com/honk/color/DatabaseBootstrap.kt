@@ -119,8 +119,7 @@ object DatabaseBootstrap {
         val commit = """
             set -eu
             test -s '$home/box.db' || { echo '原 box.db 不存在，拒绝替换'; exit 1; }
-            # boxctl status above validates and removes stale PID files; only this runtime's PID file is relevant.
-            if [ -s '$home/run/box.pid' ]; then
+            if pidof honk >/dev/null 2>&1 || pidof honk-core >/dev/null 2>&1; then
               echo 'Honk Core 正在运行，拒绝在线替换数据库；请先停止服务再重新打开应用'
               exit 1
             fi
