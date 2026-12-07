@@ -53,7 +53,7 @@
     └── *.log
 ```
 
-首次启动部署运行文件时仅在 `config.dae` 不存在时安装示例配置；之后更新 App 不覆盖用户配置。保存配置前保留一份 `config.dae.bak`。二进制通过临时文件 + rename 原子替换。
+首次启动部署运行文件时仅在 `config.dae` 不存在时安装示例配置；之后更新 App 不覆盖用户配置。保存配置前保留一份 `config.dae.bak`。二进制通过临时文件 + rename 原子替换。升级时会检查 `/proc/*/cmdline`，只停止 argv[0] 精确指向本模块旧路径 `/data/adb/honk-only/bin/honk-core` 的进程；不会触碰旧 Honk4Magisk 目录或其他 Honk 实例。完成数据库校验后，由 boxctl `down` 清理旧规则，再按当前网络状态执行 `boot`。
 
 
 ## 首次数据库初始化
