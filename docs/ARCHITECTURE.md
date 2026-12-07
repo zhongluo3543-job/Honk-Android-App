@@ -15,7 +15,7 @@
 | 路径 | 职责 |
 |---|---|
 | `app/` | Compose Material 3 UI、配置/日志页面、Doona WebView、Root 命令入口 |
-| `app/src/main/java/com/honk/color/RootRuntime.kt` | Root 运行文件部署、开机入口、配置备份、状态/启停/日志；`bin/honk` 是指向 `bin/honk-core` 的兼容软链接，不包含第二份 Core |
+| `app/src/main/java/com/honk/color/RootRuntime.kt` | Root 运行文件部署、开机入口、配置备份、状态/启停/日志；`bin/honk` 是指向 `bin/honk-core` 的执行入口软链接，确保 boxctl 的 `/proc` 进程身份校验识别为 `honk`，不包含第二份 Core |
 | `app/src/main/java/com/honk/color/DatabaseBootstrap.kt` | 安全初始化 boxctl profile、修复共享 schema 兼容字段、启用网络策略 |
 | `app/src/main/java/com/honk/color/service/HonkServiceController.kt` | Mutex 串行化 Root 操作，不创建额外守护进程 |
 | `upstream/honk-android/` | 固定到 Honk Android v1.0.13 对应上游提交，包含 Honk Core、BoxProxy Rust 后端、boxctl、Doona 嵌入式资源与构建说明 |
@@ -48,7 +48,7 @@
 ├── config.dae
 ├── config.dae.bak
 ├── honk/
-│   └── data/  # 与 honk-core 的 --data-dir 一致
+│   └── data/  # 与 honk-core 的 -d 参数一致
 └── run/
     └── *.log
 ```
@@ -63,4 +63,4 @@
 
 ## Honk Core 路径与状态展示
 
-`honk-core` 启动时由 boxctl 使用 `/data/adb/honk-only/honk/data` 作为 `-d` 参数的目录，因此 `config.dae` 中的 `global.data_dir` 也必须指向同一路径。App 会将 `global.data_dir` 统一设置为 `/data/adb/honk-only/honk/data`，与 boxctl 实际传入的 `-d` 参数保持一致。旧数据目录不会被删除。boxctl 内置网络监控仍会探测传统名称 `bin/honk`，安装时创建指向 `honk-core` 的软链接以兼容该探测；APK 仍只携带一个 Honk Core 文件。首页状态输出仅保留 Honk 相关字段，不显示通用 TUN、Fake-IP 或其他代理核心字段。
+`honk-core` 启动时由 boxctl 使用 `/data/adb/honk-only/honk/data` 作为 `-d` 参数的目录，因此 `config.dae` 中的 `global.data_dir` 也必须指向同一路径。App 会将 `global.data_dir` 统一设置为 `/data/adb/honk-only/honk/data`，与 boxctl 实际传入的 `-d` 参数保持一致。旧数据目录不会被删除。boxctl 的服务进程身份校验以 `honk` 为可执行文件名，安装时创建 `bin/honk -> honk-core` 并且所有 `--bin-path` 都必须指向该软链接；若直接传入 `honk-core`，boxctl 会因 `/proc` 中的进程名不匹配而误判 Core 未运行；APK 仍只携带一个 Honk Core 文件。首页状态输出仅保留 Honk 相关字段，不显示通用 TUN、Fake-IP 或其他代理核心字段。
