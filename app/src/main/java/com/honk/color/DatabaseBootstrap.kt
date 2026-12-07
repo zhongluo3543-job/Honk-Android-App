@@ -77,6 +77,7 @@ object DatabaseBootstrap {
                             "boot_auto_start" to 0L
                         )
                     )
+                    val dnsModeChanged = repairDnsHijackMode(db)
                     val cnipChanged = insertIfMissing(
                         db,
                         "cnip_settings",
@@ -92,7 +93,7 @@ object DatabaseBootstrap {
                             "ipv6_url" to ""
                         )
                     )
-                    changed = profileChanged || cnipChanged
+                    changed = profileChanged || cnipChanged || dnsModeChanged
                     db.setTransactionSuccessful()
                 } finally {
                     db.endTransaction()
@@ -133,6 +134,23 @@ object DatabaseBootstrap {
         val committed = root(commit)
         cleanup(staged)
         return committed
+    }
+
+    /**
+     * boxctl accepts only disable/tproxy/redirect. Earlier bootstrap builds
+     * accidentally wrote "fakeip", which is a core DNS enhanced-mode label,
+     * not a supported boxctl DNS hijack mode.
+     */
+    private fun repairDnsHijackMode(db: SQLiteDatabase): Boolean {
+        val current = db.rawQuery(
+            "SELECT dns_hijack_mode FROM runtime_profile WHERE id = 1 LIMIT 1",
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else return false
+        }
+        if (current in setOf("disable", "tproxy", "redirect")) return false
+        val values = ContentValues().apply { put("dns_hijack_mode", "tproxy") }
+        return db.update("runtime_profile", values, "id = 1", null) > 0
     }
 
     private fun insertIfMissing(db: SQLiteDatabase, table: String, defaults: Map<String, Any>): Boolean {
