@@ -63,7 +63,7 @@ object DatabaseBootstrap {
                             "proxy_udp" to 1L,
                             "dns_hijack_tcp" to 1L,
                             "dns_hijack_udp" to 1L,
-                            "dns_hijack_mode" to "fakeip",
+                            "dns_hijack_mode" to "tproxy",
                             "cgroup_memcg" to 0L,
                             "memcg_limit" to "0",
                             "taskset_cpu" to 0L,
