@@ -1,0 +1,11 @@
+.gradle/
+.gradle-cache/
+.idea/
+local.properties
+**/build/
+app/src/main/assets/runtime/honk-core
+app/src/main/assets/runtime/boxctl
+app/src/main/assets/runtime/config.example.dae
+dist/
+*.jks
+*.keystore

@@ -17,9 +17,10 @@ Android 端 Honk Root 控制应用，包名固定为 `com.honk.color`。
 ```text
 Honk-Android-App/
 ├── app/                         # Android Compose App
+│   └── src/main/java/com/honk/color/service/ # serialized Root service controller
 ├── upstream/honk-android/       # 固定版本的上游源码子模块
 ├── docs/                        # 架构、构建、验收说明
-├── scripts/                     # 工程检查
+├── scripts/                     # 工程检查与本地构建
 ├── .github/workflows/           # 手动构建 APK
 └── LICENSE / LICENSES/          # 项目与第三方许可
 ```

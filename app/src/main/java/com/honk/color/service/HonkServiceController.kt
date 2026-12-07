@@ -1,0 +1,29 @@
+package com.honk.color.service
+
+import com.honk.color.RootResult
+import com.honk.color.RootRuntime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Serializes every privileged operation. This is an in-process control plane,
+ * not another daemon: boxctl alone owns honk-core and routing-rule lifecycles.
+ */
+object HonkServiceController {
+    private val operationMutex = Mutex()
+
+    suspend fun installRuntime(): RootResult = execute { RootRuntime.installRuntime() }
+    suspend fun status(): RootResult = execute { RootRuntime.status() }
+    suspend fun start(): RootResult = execute { RootRuntime.start() }
+    suspend fun stop(): RootResult = execute { RootRuntime.stop() }
+    suspend fun readConfig(): RootResult = execute { RootRuntime.readConfig() }
+    suspend fun saveConfig(content: String): RootResult = execute { RootRuntime.saveConfig(content) }
+    suspend fun readLogs(): RootResult = execute { RootRuntime.readLogs() }
+
+    private suspend fun execute(operation: () -> RootResult): RootResult =
+        operationMutex.withLock {
+            withContext(Dispatchers.IO) { operation() }
+        }
+}

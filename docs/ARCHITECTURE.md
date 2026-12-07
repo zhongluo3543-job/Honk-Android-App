@@ -16,6 +16,7 @@
 |---|---|
 | `app/` | Compose Material 3 UI、配置/日志页面、Doona WebView、Root 命令入口 |
 | `app/src/main/java/com/honk/color/RootRuntime.kt` | Root 运行文件部署、原子替换、配置备份、状态/启停/日志 |
+| `app/src/main/java/com/honk/color/service/HonkServiceController.kt` | Mutex 串行化 Root 操作，统一 App 服务入口，不创建额外守护进程 |
 | `upstream/honk-android/` | 固定到 Honk Android v1.0.13 对应上游提交，包含 Honk Core、BoxProxy Rust 后端、boxctl、Doona 嵌入式资源与构建说明 |
 | `scripts/` | 本地构建前检查与工程完整性检查 |
 | `.github/workflows/` | 手动触发 APK 构建、校验 ARM64 ELF、校验 applicationId、上传 APK 和 SHA256 |

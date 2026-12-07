@@ -29,6 +29,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.honk.color.service.HonkServiceController
 
 private val Ink = Color(0xFF202124)
 private val Muted = Color(0xFF747982)
@@ -57,8 +58,8 @@ private fun HonkApp() {
         scope.launch {
             busy = true
             val result = withContext(Dispatchers.IO) {
-                val installed = RootRuntime.installRuntime()
-                val current = RootRuntime.status()
+                val installed = HonkServiceController.installRuntime()
+                val current = HonkServiceController.status()
                 installed.output + "\n\n" + current.output
             }
             status = result
@@ -69,12 +70,12 @@ private fun HonkApp() {
     LaunchedEffect(Unit) {
         busy = true
         val result = withContext(Dispatchers.IO) {
-            val installed = RootRuntime.installRuntime()
-            val current = RootRuntime.status()
+            val installed = HonkServiceController.installRuntime()
+            val current = HonkServiceController.status()
             installed.output + "\n\n" + current.output
         }
         status = result
-        config = withContext(Dispatchers.IO) { RootRuntime.readConfig().output }
+        config = withContext(Dispatchers.IO) { HonkServiceController.readConfig().output }
         busy = false
     }
 
@@ -108,18 +109,18 @@ private fun HonkApp() {
                     onStart = {
                         scope.launch {
                             busy = true
-                            val result = withContext(Dispatchers.IO) { RootRuntime.start() }
+                            val result = withContext(Dispatchers.IO) { HonkServiceController.start() }
                             message = result.output
-                            status = withContext(Dispatchers.IO) { RootRuntime.status().output }
+                            status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
                             busy = false
                         }
                     },
                     onStop = {
                         scope.launch {
                             busy = true
-                            val result = withContext(Dispatchers.IO) { RootRuntime.stop() }
+                            val result = withContext(Dispatchers.IO) { HonkServiceController.stop() }
                             message = result.output
-                            status = withContext(Dispatchers.IO) { RootRuntime.status().output }
+                            status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
                             busy = false
                         }
                     }
@@ -131,14 +132,14 @@ private fun HonkApp() {
                     onLoad = {
                         scope.launch {
                             busy = true
-                            config = withContext(Dispatchers.IO) { RootRuntime.readConfig().output }
+                            config = withContext(Dispatchers.IO) { HonkServiceController.readConfig().output }
                             busy = false
                         }
                     },
                     onSave = {
                         scope.launch {
                             busy = true
-                            val result = withContext(Dispatchers.IO) { RootRuntime.saveConfig(config) }
+                            val result = withContext(Dispatchers.IO) { HonkServiceController.saveConfig(config) }
                             message = result.output
                             busy = false
                         }
@@ -151,7 +152,7 @@ private fun HonkApp() {
                     onRefresh = {
                         scope.launch {
                             busy = true
-                            logs = withContext(Dispatchers.IO) { RootRuntime.readLogs().output }
+                            logs = withContext(Dispatchers.IO) { HonkServiceController.readLogs().output }
                             busy = false
                         }
                     }

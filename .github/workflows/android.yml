@@ -60,7 +60,9 @@ jobs:
           set -euo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
-          aapt dump badging "$APK" | grep -F "package: name='com.honk.color'"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$AAPT"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='com.honk.color'"
           unzip -l "$APK" | grep -F 'assets/runtime/honk-core'
           unzip -l "$APK" | grep -F 'assets/runtime/boxctl'
           unzip -l "$APK" | grep -F 'assets/runtime/config.example.dae'
