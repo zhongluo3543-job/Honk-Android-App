@@ -131,6 +131,8 @@ object RootRuntime {
         }
     }
 
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
     @Synchronized
     private fun root(command: String): RootResult {
         return try {
