@@ -68,7 +68,7 @@ object RootRuntime {
         """.trimIndent()
         // Keep existing user configuration, but correct the exact old app-generated data_dir mismatch.
         val dataDirMigration = root(
-            "if [ -f '$HOME/config.dae' ]; then sed -i \\\"s#data_dir: '$HOME/data'#data_dir: '$HOME/honk/data'#g\\\" '$HOME/config.dae'; fi"
+            "if [ -f '$HOME/config.dae' ]; then sed -i \"s#data_dir: '$HOME/data'#data_dir: '$HOME/honk/data'#g\" '$HOME/config.dae'; fi"
         )
         if (!dataDirMigration.ok) return dataDirMigration
         val deployed = root(script)
