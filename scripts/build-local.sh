@@ -5,7 +5,7 @@ cd "$ROOT"
 
 git submodule update --init --recursive
 bash scripts/check-project.sh
-bash scripts/fetch-runtime.sh
+bash scripts/build-runtime.sh
 gradle --no-daemon --stacktrace :app:assembleDebug
 
 APK="app/build/outputs/apk/debug/app-debug.apk"

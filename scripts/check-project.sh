@@ -15,13 +15,15 @@ for path in \
   app/src/main/java/com/honk/color/DatabaseBootstrap.kt \
   app/src/main/java/com/honk/color/service/HonkServiceController.kt \
   docs/ARCHITECTURE.md docs/BUILD.md docs/TEST-MATRIX.md \
-  scripts/fetch-runtime.sh scripts/verify-apk.sh \
+  scripts/fetch-runtime.sh scripts/build-runtime.sh scripts/verify-apk.sh \
   upstream/honk-android/skill/honk-android/SKILL.md \
   upstream/honk-android/config/config.example.dae \
   .github/workflows/android.yml .gitmodules; do
   test -f "$path" || { echo "Missing required file: $path" >&2; exit 1; }
 done
 
+UPSTREAM_URL="$(git -C upstream/honk-android remote get-url origin)"
+case "$UPSTREAM_URL" in *zhongluo3543/honk-android.git) ;; *) echo "Unexpected Honk source remote: $UPSTREAM_URL" >&2; exit 1 ;; esac
 ACTUAL_UPSTREAM="$(git -C upstream/honk-android rev-parse HEAD)"
 test "$ACTUAL_UPSTREAM" = "$EXPECTED_UPSTREAM" || {
   echo "Unexpected upstream Honk source: $ACTUAL_UPSTREAM (expected $EXPECTED_UPSTREAM)" >&2
@@ -74,6 +76,6 @@ if grep -R -n --exclude=check-project.sh 'honk-wifid' app/src/main/java .github/
   exit 1
 fi
 
-bash -n scripts/check-project.sh scripts/fetch-runtime.sh scripts/verify-apk.sh scripts/build-local.sh
+bash -n scripts/check-project.sh scripts/fetch-runtime.sh scripts/build-runtime.sh scripts/verify-apk.sh scripts/build-local.sh
 git diff --check
 echo "Project structure and integration checks passed"

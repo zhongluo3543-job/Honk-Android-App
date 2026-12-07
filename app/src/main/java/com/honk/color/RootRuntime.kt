@@ -32,10 +32,12 @@ object RootRuntime {
         val runtimeDir = File(context.filesDir, "runtime").apply { mkdirs() }
         val core = File(runtimeDir, "honk-core")
         val boxctl = File(runtimeDir, "boxctl")
+        val boxbpf = File(runtimeDir, "boxbpf")
         val config = File(runtimeDir, "config.example.dae")
         try {
             copyAsset(context, "runtime/honk-core", core)
             copyAsset(context, "runtime/boxctl", boxctl)
+            copyAsset(context, "runtime/boxbpf", boxbpf)
             val template = context.assets.open("runtime/config.example.dae")
                 .bufferedReader().use { it.readText() }
                 .replace(
@@ -62,6 +64,7 @@ object RootRuntime {
             }
             install_atomic ${q(core.absolutePath)} '$BIN/honk-core'
             install_atomic ${q(boxctl.absolutePath)} '$BIN/boxctl'
+            install_atomic ${q(boxbpf.absolutePath)} '$BIN/boxbpf'
             # boxctl validates /proc process identity as "honk"; launch through this alias.
             ln -sfn honk-core '$BIN/honk'
             if [ ! -s '$HOME/config.dae' ]; then
@@ -201,6 +204,7 @@ object RootRuntime {
         """
         test -x '$BIN/boxctl' || { echo 'boxctl 未安装，请重新打开应用部署运行文件'; exit 1; }
         test -x '$BIN/honk-core' || { echo 'honk-core 未安装'; exit 1; }
+        test -x '$BIN/boxbpf' || { echo 'boxbpf 未安装，请重新打开应用部署运行文件'; exit 1; }
         test -s '$HOME/config.dae' || { echo '缺少 config.dae'; exit 1; }
         if awk '!/^[[:space:]]*#/ { sub(/[[:space:]]+#.*/, ""); print }' '$HOME/config.dae' | grep -Eiq 'your-password|your-subscription-url|00000000-0000-0000-0000-000000000000|@(hk|tw|sg|jp|us|cdn)[.]example[.]com'; then
           echo '当前仍是示例配置，请先在配置页替换示例节点或订阅信息'
