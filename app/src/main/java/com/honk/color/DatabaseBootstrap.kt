@@ -116,7 +116,14 @@ object DatabaseBootstrap {
             return RootResult(0, "box.db 已有运行配置，保留现有数据库")
         }
 
-        val d = '
+        val commit = """
+            set -eu
+            test -s '$home/box.db' || { echo '原 box.db 不存在，拒绝替换'; exit 1; }
+            # boxctl status above validates and removes stale PID files; only this runtime's PID file is relevant.
+            if [ -s '$home/run/box.pid' ]; then
+              echo 'Honk Core 正在运行，拒绝在线替换数据库；请先停止服务再重新打开应用'
+              exit 1
+            fi
             if [ ! -e '$home/box.db.profile-init.bak' ]; then
               cp -p '$home/box.db' '$home/box.db.profile-init.bak'
             fi
