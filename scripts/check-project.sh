@@ -47,6 +47,10 @@ grep -Fq -- '--core honk --bin-path' app/src/main/java/com/honk/color/RootRuntim
 grep -Fq -- "--bin-path '\$BIN/honk'" app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq -- "--bin-path /data/adb/honk-only/bin/honk" app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq -- "--bin-path '\$bin/honk'" app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+if grep -R -n -- '--bin-path.*honk-core' app/src/main/java; then
+  echo "boxctl must execute Honk through bin/honk so /proc identity checks match" >&2
+  exit 1
+fi
 grep -Fq 'private fun q(value: String)' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'DatabaseBootstrap.ensure(context, HOME, BIN)' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'private const val DATA_DIR = HOME + "/honk/data"' app/src/main/java/com/honk/color/RootRuntime.kt
