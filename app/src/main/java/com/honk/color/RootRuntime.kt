@@ -135,7 +135,7 @@ object RootRuntime {
             for proc in /proc/[0-9]*; do
               [ -r "${d}proc/cmdline" ] || continue
               pid="${d}{proc##*/}"
-              first="${d}(tr '\\000' '\\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
+              first="${d}(tr '\000' '\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
               [ "${d}first" = $corePath ] || continue
               found=1
               echo "Stopping previous Honk process ${d}pid"
@@ -143,13 +143,13 @@ object RootRuntime {
               n=0
               while [ "${d}n" -lt 30 ]; do
                 [ -d "${d}proc" ] || break
-                current="${d}(tr '\\000' '\\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
+                current="${d}(tr '\000' '\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
                 [ "${d}current" = $corePath ] || break
                 sleep 0.1
                 n=${d}((n + 1))
               done
               if [ -d "${d}proc" ]; then
-                current="${d}(tr '\\000' '\\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
+                current="${d}(tr '\000' '\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
                 if [ "${d}current" = $corePath ]; then kill -KILL "${d}pid" 2>/dev/null || true; fi
               fi
               echo 'legacy_core_stopped=yes'
