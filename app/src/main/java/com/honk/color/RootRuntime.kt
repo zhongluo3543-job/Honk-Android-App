@@ -150,7 +150,12 @@ object RootRuntime {
               done
               if [ -d "${d}proc" ]; then
                 current="${d}(tr '\000' '\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
-                if [ "${d}current" = $corePath ]; then kill -KILL "${d}pid" 2>/dev/null || true; fi
+                if [ "${d}current" = $corePath ]; then
+                  kill -KILL "${d}pid" 2>/dev/null || true
+                  sleep 0.1
+                  current="${d}(tr '\000' '\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
+                  [ "${d}current" != $corePath ] || { echo '无法安全停止旧 Honk Core 进程'; exit 1; }
+                fi
               fi
               echo 'legacy_core_stopped=yes'
             done
