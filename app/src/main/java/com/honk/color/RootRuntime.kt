@@ -16,6 +16,7 @@ object RootRuntime {
     private const val BIN = HOME + "/bin"
     private const val CONFIG = HOME + "/config.dae"
     private const val CORE = BIN + "/honk-core"
+    private const val CORE_ENTRY = BIN + "/honk"
     private const val BOXCTL = BIN + "/boxctl"
     private const val DATA_DIR = HOME + "/honk/data"
     private const val BOOT_SERVICE = "/data/adb/service.d/90-honk-only.sh"
@@ -61,7 +62,7 @@ object RootRuntime {
             }
             install_atomic ${q(core.absolutePath)} '$BIN/honk-core'
             install_atomic ${q(boxctl.absolutePath)} '$BIN/boxctl'
-            # boxctl monitor probes the conventional Honk executable name; this is the same Core binary.
+            # boxctl validates /proc process identity as "honk"; launch through this alias.
             ln -sfn honk-core '$BIN/honk'
             if [ ! -s '$HOME/config.dae' ]; then
               cp ${q(config.absolutePath)} '$HOME/config.dae.new'
@@ -85,7 +86,7 @@ object RootRuntime {
               echo '示例配置尚未替换；已安装开机服务，等待有效 Honk 配置'
               exit 0
             fi
-            '$BIN/boxctl' --home '$HOME' --core honk --bin-path '$BIN/honk-core' --config '$HOME/config.dae' boot
+            '$BIN/boxctl' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$HOME/config.dae' boot
             """.trimIndent()
         )
         return RootResult(
@@ -130,7 +131,7 @@ object RootRuntime {
 
     fun status(): RootResult {
         val result = root(
-            "$BOXCTL --home $HOME --core honk --bin-path $CORE --config $CONFIG status && " +
+            "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG status && " +
                 "$BOXCTL --home $HOME monitor status"
         )
         if (!result.ok) return result
