@@ -57,12 +57,8 @@ private fun HonkApp() {
     fun refreshStatus() {
         scope.launch {
             busy = true
-            val result = withContext(Dispatchers.IO) {
-                val installed = HonkServiceController.installRuntime()
-                val current = HonkServiceController.status()
-                installed.output + "\n\n" + current.output
-            }
-            status = result
+            val current = withContext(Dispatchers.IO) { HonkServiceController.status() }
+            status = current.output
             busy = false
         }
     }
