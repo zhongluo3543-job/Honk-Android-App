@@ -36,9 +36,9 @@ object RootRuntime {
             return RootResult(1, "APK 内置运行文件缺失：" + (error.message ?: "unknown"))
         }
         val script = "set -e; H=" + q(HOME) + "; mkdir -p \"$H/bin\" \"$H/run\" \"$H/data\"; " +
-            "install -m 0755 " + q(core.absolutePath) + " \"$H/bin/honk-core\"; " +
-            "install -m 0755 " + q(boxctl.absolutePath) + " \"$H/bin/boxctl\"; " +
-            "if [ ! -s \"$H/config.dae\" ]; then install -m 0600 " + q(config.absolutePath) + " \"$H/config.dae\"; fi; " +
+            "cp " + q(core.absolutePath) + " \"$H/bin/honk-core\"; chmod 0755 \"$H/bin/honk-core\"; " +
+            "cp " + q(boxctl.absolutePath) + " \"$H/bin/boxctl\"; chmod 0755 \"$H/bin/boxctl\"; " +
+            "if [ ! -s \"$H/config.dae\" ]; then cp " + q(config.absolutePath) + " \"$H/config.dae\"; chmod 0600 \"$H/config.dae\"; fi; " +
             "echo '运行文件已部署到 " + HOME + "'; " +
             "\"$H/bin/boxctl\" --home \"$H\" status 2>&1 || true"
         return root(script)
@@ -52,6 +52,7 @@ object RootRuntime {
     fun start(): RootResult = root(
         "H=" + q(HOME) + "; test -x \"$H/bin/boxctl\" || { echo 'boxctl 未安装'; exit 1; }; " +
             "test -s \"$H/config.dae\" || { echo '缺少 config.dae'; exit 1; }; " +
+            "if grep -Eq 'your-password|example\\.com|00000000-0000-0000-0000-000000000000' \"$H/config.dae\"; then echo '当前仍是示例配置，请先替换占位节点或订阅信息'; exit 2; fi; " +
             "\"$H/bin/boxctl\" --home \"$H\" up ebpf 2>&1"
     )
 
