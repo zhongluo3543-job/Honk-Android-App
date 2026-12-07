@@ -121,7 +121,7 @@ object RootRuntime {
         until getprop sys.boot_completed | grep -qx '1'; do sleep 2; done
         sleep 2
         mkdir -p /data/adb/honk-only/run
-        /data/adb/honk-only/bin/boxctl --home /data/adb/honk-only --core honk --bin-path /data/adb/honk-only/bin/honk-core --config /data/adb/honk-only/config.dae boot >> /data/adb/honk-only/run/boot.log 2>&1
+        /data/adb/honk-only/bin/boxctl --home /data/adb/honk-only --core honk --bin-path /data/adb/honk-only/bin/honk --config /data/adb/honk-only/config.dae boot >> /data/adb/honk-only/run/boot.log 2>&1
         HONK_BOOT_EOF
         chmod 0755 '$BOOT_SERVICE.new'
         mv -f '$BOOT_SERVICE.new' '$BOOT_SERVICE'
@@ -154,12 +154,12 @@ object RootRuntime {
           echo '当前仍是示例配置，请先在配置页替换示例节点或订阅信息'
           exit 2
         fi
-        '$BIN/boxctl' --home '$HOME' --core honk --bin-path '$BIN/honk-core' --config '$HOME/config.dae' boot
+        '$BIN/boxctl' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$HOME/config.dae' boot
         """.trimIndent()
     )
 
     fun stop(): RootResult = root(
-        "$BOXCTL --home $HOME --core honk --bin-path $CORE --config $CONFIG down"
+        "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG down"
     )
 
     fun readConfig(): RootResult = root(
