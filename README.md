@@ -1,18 +1,20 @@
-# Honk Color
-
-Android Honk client rebuilt from a clean repository.
+# Honk Color Android
 
 - Application ID: `com.honk.color`
-- UI: Kotlin + Jetpack Compose + Material 3
-- Runtime target: Honk ARM64 core and companion service supervisor
-- Service-control architecture: inspired by AsteriskBOX asteriskd lifecycle design; implementation is being developed specifically for Honk.
+- Bundled runtime: Honk Android ARM64 `v1.0.13` and matching `boxctl`
+- Runtime home: `/data/adb/honk-only`
+- Embedded Doona panel: `http://127.0.0.1:9527/ui/`
+- Build output: `app/build/outputs/apk/debug/app-debug.apk`
 
 ## Build
 
-Requires JDK 17 and Gradle 8.13+.
+GitHub Actions downloads the pinned upstream ARM64 runtime, verifies SHA-256, embeds both executables and the sanitized sample config into the APK, and builds the installable debug APK. No separate core APK or manual core installation is required.
 
-```bash
-gradle :app:assembleDebug
-```
+## First launch
 
-The first milestone establishes the Material 3 app shell. Core deployment, privileged service lifecycle, network monitoring, and live traffic telemetry are subsequent integration milestones. UI controls remain disabled until the real runtime adapter is connected.
+1. Grant Root access to Honk.
+2. The app installs the bundled `honk-core` and `boxctl` into `/data/adb/honk-only/bin`.
+3. Existing `/data/adb/honk-only/config.dae` is preserved. If absent, the sanitized example is installed; replace example nodes/subscriptions before starting.
+4. Start/stop uses the bundled `boxctl` lifecycle commands. The Doona tab opens the core's embedded native UI.
+
+The app does not implement an independent Wi-Fi matching UI. Network/service policy remains in the Honk runtime and Doona management plane.

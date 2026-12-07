@@ -1,183 +1,371 @@
 package com.honk.color
 
 import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private val Ink = androidx.compose.ui.graphics.Color(0xFF202124)
-private val Muted = androidx.compose.ui.graphics.Color(0xFF70757A)
-private val Blue = androidx.compose.ui.graphics.Color(0xFF356AE6)
-private val SurfaceSoft = androidx.compose.ui.graphics.Color(0xFFF3F5F9)
+private val Ink = Color(0xFF202124)
+private val Muted = Color(0xFF747982)
+private val Blue = Color(0xFF356AE6)
+private val Soft = Color(0xFFF1F4F9)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { HonkTheme { HonkHome() } }
+        setContent { HonkApp() }
     }
 }
 
 @Composable
-private fun HonkTheme(content: @Composable () -> Unit) {
+private fun HonkApp() {
+    var tab by remember { mutableIntStateOf(0) }
+    var status by remember { mutableStateOf("正在检查 Root 与运行环境…") }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var config by remember { mutableStateOf("") }
+    var logs by remember { mutableStateOf("日志尚未读取") }
+    val scope = rememberCoroutineScope()
+
+    fun refreshStatus() {
+        scope.launch {
+            busy = true
+            val result = withContext(Dispatchers.IO) {
+                val installed = RootRuntime.installRuntime()
+                val current = RootRuntime.status()
+                installed.output + "\n\n" + current.output
+            }
+            status = result
+            busy = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        busy = true
+        val result = withContext(Dispatchers.IO) {
+            val installed = RootRuntime.installRuntime()
+            val current = RootRuntime.status()
+            installed.output + "\n\n" + current.output
+        }
+        status = result
+        config = withContext(Dispatchers.IO) { RootRuntime.readConfig().output }
+        busy = false
+    }
+
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = Blue,
-            onPrimary = androidx.compose.ui.graphics.Color.White,
-            background = androidx.compose.ui.graphics.Color(0xFFFAFAFC),
-            surface = androidx.compose.ui.graphics.Color.White,
+            onPrimary = Color.White,
+            background = Color(0xFFFAFAFC),
+            surface = Color.White,
             onSurface = Ink
-        ),
-        typography = Typography(),
-        content = content
-    )
+        )
+    ) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                NavigationBar(containerColor = Color.White) {
+                    NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Rounded.Home, null) }, label = { Text("首页") })
+                    NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Rounded.Tune, null) }, label = { Text("配置") })
+                    NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Rounded.Dashboard, null) }, label = { Text("Doona") })
+                    NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Rounded.Terminal, null) }, label = { Text("日志") })
+                }
+            }
+        ) { padding ->
+            when (tab) {
+                0 -> HomePage(
+                    Modifier.padding(padding),
+                    status,
+                    message,
+                    busy,
+                    onRefresh = { refreshStatus() },
+                    onStart = {
+                        scope.launch {
+                            busy = true
+                            val result = withContext(Dispatchers.IO) { RootRuntime.start() }
+                            message = result.output
+                            status = withContext(Dispatchers.IO) { RootRuntime.status().output }
+                            busy = false
+                        }
+                    },
+                    onStop = {
+                        scope.launch {
+                            busy = true
+                            val result = withContext(Dispatchers.IO) { RootRuntime.stop() }
+                            message = result.output
+                            status = withContext(Dispatchers.IO) { RootRuntime.status().output }
+                            busy = false
+                        }
+                    }
+                )
+                1 -> ConfigPage(
+                    Modifier.padding(padding),
+                    config,
+                    onConfigChange = { config = it },
+                    onLoad = {
+                        scope.launch {
+                            busy = true
+                            config = withContext(Dispatchers.IO) { RootRuntime.readConfig().output }
+                            busy = false
+                        }
+                    },
+                    onSave = {
+                        scope.launch {
+                            busy = true
+                            val result = withContext(Dispatchers.IO) { RootRuntime.saveConfig(config) }
+                            message = result.output
+                            busy = false
+                        }
+                    }
+                )
+                2 -> DoonaPage(Modifier.padding(padding))
+                else -> LogsPage(
+                    Modifier.padding(padding),
+                    logs,
+                    onRefresh = {
+                        scope.launch {
+                            busy = true
+                            logs = withContext(Dispatchers.IO) { RootRuntime.readLogs().output }
+                            busy = false
+                        }
+                    }
+                )
+            }
+        }
+    }
 }
 
 @Composable
-private fun HonkHome() {
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Rounded.Home, null) }, label = { Text("首页") })
-                NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Tune, null) }, label = { Text("配置") })
-                NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Terminal, null) }, label = { Text("日志") })
-                NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Settings, null) }, label = { Text("设置") })
+private fun HomePage(
+    modifier: Modifier,
+    status: String,
+    message: String,
+    busy: Boolean,
+    onRefresh: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Honk", fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                Text("Android Root 网络控制中心", color = Muted, fontSize = 13.sp)
+            }
+            Surface(shape = CircleShape, color = Soft) {
+                Icon(Icons.Rounded.Bolt, null, tint = Blue, modifier = Modifier.padding(12.dp).size(24.dp))
             }
         }
-    ) { inset ->
-        Column(
-            Modifier.fillMaxSize().padding(inset).padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = Soft) {
+                        Icon(Icons.Rounded.Memory, null, tint = Blue, modifier = Modifier.padding(10.dp).size(22.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("核心运行状态", fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text(if (busy) "正在执行…" else "由 Root / boxctl 实时检查", color = Muted, fontSize = 12.sp)
+                    }
+                    IconButton(onClick = onRefresh, enabled = !busy) { Icon(Icons.Rounded.Refresh, "刷新") }
+                }
+                Text(status.ifBlank { "尚无状态信息" }, color = Ink, fontSize = 12.sp, lineHeight = 18.sp)
+                if (message.isNotBlank()) {
+                    HorizontalDivider(color = Soft)
+                    Text(message, color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onStart,
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(15.dp)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("启动服务")
+                    }
+                    OutlinedButton(
+                        onClick = onStop,
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(15.dp)
+                    ) {
+                        Icon(Icons.Rounded.Stop, null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("停止服务")
+                    }
+                }
+            }
+        }
+        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("流量趋势", fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
+                    Text("等待核心遥测", color = Muted, fontSize = 11.sp)
+                }
+                Text("实时速率将在核心接入后显示", color = Muted, fontSize = 12.sp)
+                SmoothLine(Modifier.fillMaxWidth().height(76.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("上行  —", color = Muted, fontSize = 12.sp)
+                    Text("下行  —", color = Muted, fontSize = 12.sp)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            InfoTile("核心", "ARM64 内置", Icons.Rounded.Memory, Modifier.weight(1f))
+            InfoTile("管理面板", "Doona 内置", Icons.Rounded.Dashboard, Modifier.weight(1f))
+        }
+        Text("运行目录  /data/adb/honk-only", color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun ConfigPage(
+    modifier: Modifier,
+    config: String,
+    onConfigChange: (String) -> Unit,
+    onLoad: () -> Unit,
+    onSave: () -> Unit
+) {
+    Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("配置管理", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                Text("/data/adb/honk-only/config.dae", fontSize = 11.sp, color = Muted)
+            }
+            IconButton(onClick = onLoad) { Icon(Icons.Rounded.Refresh, "重新读取") }
+            Button(onClick = onSave, shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.Save, null)
+                Spacer(Modifier.width(5.dp))
+                Text("保存")
+            }
+        }
+        Text(
+            "配置保存在 Root 运行目录。首次安装会放入官方示例模板；请先替换示例节点与订阅信息，再启动核心。",
+            color = Muted,
+            fontSize = 12.sp,
+            lineHeight = 18.sp
+        )
+        OutlinedTextField(
+            value = config,
+            onValueChange = onConfigChange,
+            modifier = Modifier.fillMaxSize(),
+            placeholder = { Text("尚未读取到 config.dae") },
+            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+            shape = RoundedCornerShape(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun DoonaPage(modifier: Modifier) {
+    Column(modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Honk", fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                    Text("轻量、清晰的网络控制中心", color = Muted, fontSize = 13.sp)
+            Column(Modifier.weight(1f)) {
+                Text("Doona 面板", fontSize = 23.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                Text("内置 Honk Native UI · 127.0.0.1:9527", color = Muted, fontSize = 11.sp)
+            }
+            Icon(Icons.Rounded.OpenInNew, null, tint = Blue)
+        }
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context ->
+                WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.loadsImagesAutomatically = true
+                    webViewClient = WebViewClient()
+                    webChromeClient = WebChromeClient()
+                    loadUrl("http://127.0.0.1:9527/ui/")
                 }
-                Surface(shape = CircleShape, color = SurfaceSoft) {
-                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Blue, modifier = Modifier.padding(12.dp).size(24.dp))
-                }
             }
-            StatusCard()
-            TrafficCard()
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuickCard("核心", "等待集成", Icons.Rounded.Memory, Modifier.weight(1f))
-                QuickCard("网络", "等待检测", Icons.Rounded.Wifi, Modifier.weight(1f))
+        )
+    }
+}
+
+@Composable
+private fun LogsPage(modifier: Modifier, logs: String, onRefresh: () -> Unit) {
+    Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("运行日志", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                Text("honk.log / service.log", color = Muted, fontSize = 11.sp)
             }
-            Text("快捷入口", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 17.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionTile("配置管理", Icons.Rounded.Description, Modifier.weight(1f))
-                ActionTile("Doona 面板", Icons.Rounded.OpenInNew, Modifier.weight(1f))
-                ActionTile("服务日志", Icons.Rounded.ReceiptLong, Modifier.weight(1f))
-            }
+            IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "刷新日志") }
+        }
+        Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF171A21), modifier = Modifier.fillMaxSize()) {
+            Text(
+                logs,
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+                color = Color(0xFFD6DCE8),
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+            )
         }
     }
 }
 
 @Composable
-private fun StatusCard() {
-    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = CircleShape, color = androidx.compose.ui.graphics.Color(0xFFFFF3DA)) {
-                    Icon(Icons.Rounded.PauseCircleOutline, null, tint = androidx.compose.ui.graphics.Color(0xFFAA7418), modifier = Modifier.padding(9.dp).size(23.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("服务尚未接入", fontWeight = FontWeight.SemiBold, color = Ink)
-                    Text("当前为界面构建阶段", color = Muted, fontSize = 12.sp)
-                }
-                Surface(color = SurfaceSoft, shape = RoundedCornerShape(50)) {
-                    Text("未运行", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
-                    Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("启动服务")
-                }
-                OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
-                    Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(6.dp)); Text("停止服务")
-                }
-            }
+private fun InfoTile(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
+    Card(modifier, shape = RoundedCornerShape(21.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(icon, null, tint = Blue)
+            Text(title, color = Ink, fontWeight = FontWeight.Medium)
+            Text(value, color = Muted, fontSize = 12.sp)
         }
     }
 }
 
 @Composable
-private fun TrafficCard() {
-    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("流量趋势", fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
-                Text("示意图", color = Muted, fontSize = 11.sp)
-            }
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("—", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                Spacer(Modifier.width(6.dp))
-                Text("实时速率将在核心接入后显示", color = Muted, fontSize = 11.sp)
-            }
-            SmoothLine(Modifier.fillMaxWidth().height(76.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("上行  —", color = Muted, fontSize = 12.sp)
-                Text("下行  —", color = Muted, fontSize = 12.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SmoothLine(modifier: Modifier = Modifier) {
+private fun SmoothLine(modifier: Modifier) {
     Canvas(modifier) {
-        val points = listOf(0.78f, 0.70f, 0.74f, 0.48f, 0.56f, 0.36f, 0.44f, 0.25f, 0.32f, 0.18f)
+        val values = listOf(0.78f, 0.69f, 0.73f, 0.49f, 0.55f, 0.37f, 0.44f, 0.25f, 0.31f, 0.17f)
         val path = Path()
-        val dx = size.width / (points.size - 1)
-        points.forEachIndexed { i, value ->
-            val p = Offset(i * dx, value * size.height)
-            if (i == 0) path.moveTo(p.x, p.y) else {
-                val prev = Offset((i - 1) * dx, points[i - 1] * size.height)
-                val mid = (prev.x + p.x) / 2f
-                path.cubicTo(mid, prev.y, mid, p.y, p.x, p.y)
+        val dx = size.width / (values.size - 1)
+        values.forEachIndexed { index, value ->
+            val x = index * dx
+            val y = value * size.height
+            if (index == 0) path.moveTo(x, y) else {
+                val px = (index - 1) * dx
+                val py = values[index - 1] * size.height
+                val mid = (px + x) / 2f
+                path.cubicTo(mid, py, mid, y, x, y)
             }
         }
-        drawPath(path, Blue.copy(alpha = 0.9f), style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round))
-    }
-}
-
-@Composable
-private fun QuickCard(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    Card(modifier, shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Icon(icon, null, tint = Blue)
-            Text(title, fontWeight = FontWeight.Medium, color = Ink)
-            Text(value, fontSize = 12.sp, color = Muted)
-        }
-    }
-}
-
-@Composable
-private fun ActionTile(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    Card(modifier, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = SurfaceSoft)) {
-        Column(Modifier.padding(vertical = 14.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(icon, null, tint = Blue)
-            Text(title, fontSize = 11.sp, color = Ink, maxLines = 1)
-        }
+        drawPath(path, Blue, style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round))
     }
 }
