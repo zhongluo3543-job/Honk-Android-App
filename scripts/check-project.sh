@@ -41,7 +41,7 @@ if grep -Eiq 'SSID|BSSID|Wi.?Fi[[:space:]_-]*match|network.match' app/src/main/j
   echo "Removed Wi-Fi matching UI/logic has reappeared" >&2
   exit 1
 fi
-if grep -R -n 'honk-wifid' app/src/main/java .github/workflows scripts; then
+if grep -R -n --exclude=check-project.sh 'honk-wifid' app/src/main/java .github/workflows scripts; then
   echo "Legacy honk-wifid binary reference found in the active app/build pipeline" >&2
   exit 1
 fi
