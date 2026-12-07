@@ -59,4 +59,6 @@
 首次部署后，App 先让 boxctl 执行自身 schema migration，再将 `box.db`（含 WAL/SHM sidecar）复制到 App 私有目录，通过 Android SQLite 补齐缺失的 `runtime_profile.id=1` 与 `cnip_settings.id=1` 默认记录。Mihomo 兼容字段固定为 `disable`（不代表集成 Mihomo Core），DNS 劫持模式只使用 boxctl 支持的合法值；网络策略固定为 Wi-Fi 连接停止、Wi-Fi 断开启动。仅在 Core 未运行时替换数据库，原数据库备份保留为 `box.db.profile-init.bak`。状态刷新本身仍然只读。
 
 
-## Honk Core 路径与状态展示\n\n`honk-core` 启动时由 boxctl 使用 `/data/adb/honk-only/honk/data` 作为 `--data-dir`，因此 `config.dae` 中的 `global.data_dir` 也必须指向同一路径。App 只迁移此前版本自动写入的精确旧值 `/data/adb/honk-only/data`，不会覆盖用户自定义的数据目录。boxctl 内置网络监控仍会探测传统名称 `bin/honk`，安装时创建指向 `honk-core` 的软链接以兼容该探测；APK 仍只携带一个 Honk Core 文件。首页状态输出仅保留 Honk 相关字段，不显示通用 TUN、Fake-IP 或其他代理核心字段。\n
+## Honk Core 路径与状态展示
+
+`honk-core` 启动时由 boxctl 使用 `/data/adb/honk-only/honk/data` 作为 `--data-dir`，因此 `config.dae` 中的 `global.data_dir` 也必须指向同一路径。App 会将 `global.data_dir` 统一设置为 `/data/adb/honk-only/honk/data`，与 boxctl 实际传入的 `--data-dir` 保持一致。旧数据目录不会被删除。boxctl 内置网络监控仍会探测传统名称 `bin/honk`，安装时创建指向 `honk-core` 的软链接以兼容该探测；APK 仍只携带一个 Honk Core 文件。首页状态输出仅保留 Honk 相关字段，不显示通用 TUN、Fake-IP 或其他代理核心字段。
