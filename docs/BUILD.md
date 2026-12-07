@@ -7,29 +7,34 @@
 1. 打开仓库 **Actions**。
 2. 选择 **Build Honk Color APK**。
 3. 点击 **Run workflow**。
-4. 等待源代码检查、SDK 安装、运行文件校验、Gradle 构建、APK 内容/签名校验及 Artifact 上传全部成功。
+4. 等待源码检出、Rust 交叉编译、Doona 构建、Gradle 构建、APK 校验及 Artifact 上传全部成功。
 5. 在该次运行的 Artifacts 下载 `Honk-Color-1.0.0-arm64-debug`。
 
-## 构建前自动检查
+## 编译链
 
-- 子模块必须精确固定在 Honk Android v1.0.13 对应提交 `90a790a7c333708e168ac4e5c4b48628ee4f6317`。
-- 下载的 Core、boxctl、DAE 模板必须匹配官方 v1.0.13 发布资产的 SHA-256。
-- Core 与 boxctl 必须均为 ELF64 AArch64。
-- Gradle 使用 Java 17、Gradle 8.13、Android SDK Platform 36 / Build Tools 36.0.0。
-- APK 构建后重新解包运行文件，再次校验 SHA-256 与 ELF 架构；检查包名、zipalign 和 APK 签名。
-- 构建前检查服务命令、Doona 地址、包名、子模块路径、手动触发限制，并防止旧 honk-wifid 依赖重新进入构建链。
+- Honk 源码子模块：`zhongluo3543/honk-android`，固定提交 `90a790a7c333708e168ac4e5c4b48628ee4f6317`。
+- Honk Core：Rust 1.100.0 + `aarch64-unknown-linux-musl`，由 Fork 根目录 `build.sh` 编译。
+- boxctl / boxbpf：Rust 1.99.1 + `aarch64-unknown-linux-musl`，由 Fork 根目录 `build-boxctl.sh` 编译。
+- 交叉编译器：Fork 自带 `toolchain/` 包装器，使用 Zig 0.16.0 与 llvm-ar-18。
+- eBPF 构建：nightly Rust source 与 bpf-linker。
+- Doona：Node.js 22 + pnpm，构建后由 Core 以内嵌 Native UI 方式提供。
+- Android：Java 17、Gradle 8.13、SDK Platform 36 / Build Tools 36.0.0。
 
-## 固定依赖
+## APK 内置文件
 
-当前 APK 使用 Honk Android `v1.0.13` 发布的 ARM64 运行文件：
+`assets/runtime/` 包含 `honk-core`、`boxctl`、`boxbpf`、`config.example.dae` 和 `SHA256SUMS`。RootRuntime 将三个可执行文件原子安装到 `/data/adb/honk-only/bin/`，并建立 `honk -> honk-core` 入口供 boxctl 的进程身份检查。App 不直接启动第二个 Core 进程。
 
-- honk-core: `59dec2d278614082d5fd58ca99a4a68f03d93741b9c0f404e6b8c37a923b0b48`
-- boxctl: `563e7246a11973dcd8e918bcac89822504c716e8b7defc7b645fdf0e60a9002c`
-- config.example.dae: `bf1fd2b03d35b74efc5cc02a87d3aa5732aa7fd0a748e6bd73869d06de1dfc15`
+## 本地构建
 
-本地构建执行 `git clone --recurse-submodules`，并安装 Android SDK Platform 36 / Build Tools 36.0.0，然后运行 `bash scripts/build-local.sh`。也可在已有仓库执行 `git submodule update --init --recursive`。
+先安装与 CI 相同版本的 Rust、nightly rust-src、bpf-linker、Zig 0.16.0、clang/LLVM 18、cmake、Node.js 22、pnpm、Java 17 和 Android SDK，然后执行：
 
-源码通过 `upstream/honk-android` 子模块固定到与 v1.0.13 发布标签相同的源码提交。当前工作流将上游已发布的、哈希固定的二进制集成进 APK，不宣称在此工作流中重新编译 Honk Rust Core。
+```bash
+git clone --recurse-submodules https://github.com/zhongluo3543/Honk-Android-App.git
+cd Honk-Android-App
+bash scripts/build-local.sh
+```
+
+本地构建与 CI 共用 `scripts/build-runtime.sh`、`scripts/fetch-runtime.sh` 和 `scripts/verify-apk.sh`。
 
 ## APK 说明
 
