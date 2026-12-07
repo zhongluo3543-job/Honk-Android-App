@@ -116,10 +116,185 @@ object DatabaseBootstrap {
             return RootResult(0, "box.db 已有运行配置，保留现有数据库")
         }
 
+        val d = '
+            if [ ! -e '$home/box.db.profile-init.bak' ]; then
+              cp -p '$home/box.db' '$home/box.db.profile-init.bak'
+            fi
+            cp '${stage}' '$home/box.db.new'
+            chmod 0600 '$home/box.db.new'
+            mv -f '$home/box.db.new' '$home/box.db'
+            rm -f '$home/box.db-wal' '$home/box.db-shm'
+            echo '已修复 box.db 运行记录；原数据库备份保留为 box.db.profile-init.bak'
+        """.trimIndent()
+        val committed = root(commit)
+        cleanup(staged)
+        return committed
+    }
+
+    /**
+     * boxctl accepts only disable/tproxy/redirect. Earlier bootstrap builds
+     * accidentally wrote "fakeip", which is a core DNS enhanced-mode label,
+     * not a supported boxctl DNS hijack mode.
+     */
+    private fun repairDnsHijackMode(db: SQLiteDatabase): Boolean {
+        val current = db.rawQuery(
+            "SELECT dns_hijack_mode FROM runtime_profile WHERE id = 1 LIMIT 1",
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else return false
+        }
+        if (current in setOf("disable", "tproxy", "redirect")) return false
+        val values = ContentValues().apply { put("dns_hijack_mode", "tproxy") }
+        return db.update("runtime_profile", values, "id = 1", null) > 0
+    }
+
+
+    private fun repairMihomoDnsForward(db: SQLiteDatabase): Boolean {
+        val current = db.rawQuery(
+            "SELECT mihomo_dns_forward FROM runtime_profile WHERE id = 1 LIMIT 1",
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else return false
+        }
+        if (current == "enable" || current == "disable") return false
+        val values = ContentValues().apply { put("mihomo_dns_forward", "disable") }
+        return db.update("runtime_profile", values, "id = 1", null) > 0
+    }
+
+    /** boxctl's own monitor: Wi-Fi connected => stop; Wi-Fi disconnected => start Honk. */
+    private fun ensureNetworkControl(db: SQLiteDatabase): Boolean {
+        val table = when {
+            tableExists(db, "network_match_settings") -> "network_match_settings"
+            tableExists(db, "wifi_match_settings") -> "wifi_match_settings"
+            else -> {
+                db.execSQL(
+                    """
+                    CREATE TABLE network_match_settings (
+                        id INTEGER PRIMARY KEY CHECK(id = 1),
+                        network_control_enabled INTEGER NOT NULL,
+                        use_on_wifi_disconnect INTEGER NOT NULL,
+                        use_on_wifi_connect INTEGER NOT NULL,
+                        network_enable_on_unmatched INTEGER NOT NULL DEFAULT 1,
+                        network_enable_on_matched INTEGER NOT NULL DEFAULT 1,
+                        matched_action TEXT NOT NULL DEFAULT 'enable',
+                        unmatched_action TEXT NOT NULL DEFAULT 'stop',
+                        enable_ssid_matching INTEGER NOT NULL,
+                        enable_network_control_log INTEGER NOT NULL,
+                        list_mode TEXT NOT NULL,
+                        switch_config INTEGER NOT NULL DEFAULT 0,
+                        matched_config_name TEXT NOT NULL DEFAULT '',
+                        unmatched_config_name TEXT NOT NULL DEFAULT '',
+                        matched_script_name TEXT NOT NULL DEFAULT '',
+                        unmatched_script_name TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+                "network_match_settings"
+            }
+        }
+        val defaults = mapOf(
+            "id" to 1L,
+            "network_control_enabled" to 1L,
+            "use_on_wifi_disconnect" to 1L,
+            "use_on_wifi_connect" to 0L,
+            "enable_ssid_matching" to 0L,
+            "enable_network_control_log" to 1L,
+            "list_mode" to "blacklist"
+        )
+        val inserted = insertIfMissing(db, table, defaults)
+        val isCorrect = db.rawQuery(
+            "SELECT network_control_enabled, use_on_wifi_disconnect, use_on_wifi_connect, enable_ssid_matching, enable_network_control_log, list_mode FROM $table WHERE id = 1 LIMIT 1",
+            null
+        ).use { cursor ->
+            cursor.moveToFirst() &&
+                cursor.getInt(0) == 1 &&
+                cursor.getInt(1) == 1 &&
+                cursor.getInt(2) == 0 &&
+                cursor.getInt(3) == 0 &&
+                cursor.getInt(4) == 1 &&
+                cursor.getString(5) == "blacklist"
+        }
+        if (isCorrect) return inserted
+        val values = ContentValues().apply {
+            put("network_control_enabled", 1)
+            put("use_on_wifi_disconnect", 1)
+            put("use_on_wifi_connect", 0)
+            put("enable_ssid_matching", 0)
+            put("enable_network_control_log", 1)
+            put("list_mode", "blacklist")
+        }
+        return inserted || db.update(table, values, "id = 1", null) > 0
+    }
+
+    private fun tableExists(db: SQLiteDatabase, table: String): Boolean =
+        db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            arrayOf(table)
+        ).use { it.moveToFirst() }
+
+    private fun insertIfMissing(db: SQLiteDatabase, table: String, defaults: Map<String, Any>): Boolean {
+        require(table.matches(Regex("[a-z_]+"))) { "非法数据库表名" }
+        db.rawQuery("SELECT 1 FROM $table WHERE id = 1 LIMIT 1", null).use { cursor ->
+            if (cursor.moveToFirst()) return false
+        }
+
+        val values = ContentValues()
+        var foundTable = false
+        db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            val typeIndex = cursor.getColumnIndexOrThrow("type")
+            val notNullIndex = cursor.getColumnIndexOrThrow("notnull")
+            val defaultIndex = cursor.getColumnIndexOrThrow("dflt_value")
+            while (cursor.moveToNext()) {
+                foundTable = true
+                val name = cursor.getString(nameIndex)
+                val affinity = cursor.getString(typeIndex).orEmpty()
+                val required = cursor.getInt(notNullIndex) != 0 && cursor.isNull(defaultIndex)
+                when (val supplied = defaults[name]) {
+                    is Long -> values.put(name, supplied)
+                    is Int -> values.put(name, supplied)
+                    is String -> values.put(name, supplied)
+                    null -> when {
+                        name == "id" -> values.put(name, 1L)
+                        required && affinity.contains("INT", true) -> values.put(name, 0L)
+                        required && affinity.contains("REAL", true) -> values.put(name, 0.0)
+                        required && affinity.contains("BLOB", true) -> values.put(name, ByteArray(0))
+                        required -> values.put(name, "")
+                    }
+                }
+            }
+        }
+        check(foundTable) { "数据库缺少 $table 表" }
+        db.insertOrThrow(table, null, values)
+        return true
+    }
+
+    private fun cleanup(file: File) {
+        file.delete()
+        File(file.absolutePath + "-wal").delete()
+        File(file.absolutePath + "-shm").delete()
+    }
+
+    private fun root(command: String): RootResult = try {
+        val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        val code = process.waitFor()
+        RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+    } catch (error: Exception) {
+        RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+    }
+}
+
         val commit = """
             set -eu
             test -s '$home/box.db' || { echo '原 box.db 不存在，拒绝替换'; exit 1; }
-            if pidof honk >/dev/null 2>&1 || pidof honk-core >/dev/null 2>&1; then
+            running=0
+            for proc in /proc/[0-9]*; do
+              [ -r "${D}{d}proc/cmdline" ] || continue
+              first="${D}(tr '\000' '\n' < "${D}{d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
+              if [ "${D}{d}first" = '$bin/honk' ]; then running=1; break; fi
+            done
+            if [ "${D}{d}running" -eq 1 ]; then
               echo 'Honk Core 正在运行，拒绝在线替换数据库；请先停止服务再重新打开应用'
               exit 1
             fi
