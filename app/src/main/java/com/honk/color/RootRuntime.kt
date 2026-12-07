@@ -122,7 +122,7 @@ object RootRuntime {
                 .replace(Regex(",\\s*Mihomo[^,]*"), "")
                 .replace(Regex(",\\s*Sing-box[^,]*"), "")
                 .trim()
-        }.filter { it.isNotBlank() }.joinToString("\\n")
+        }.filter { it.isNotBlank() }.joinToString("\n")
         return result.copy(output = cleanOutput)
     }
 
