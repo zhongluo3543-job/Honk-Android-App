@@ -70,7 +70,7 @@ object RootRuntime {
         val staged = File(context.filesDir, "config.dae")
         return try {
             staged.writeText(content)
-            root("H=" + q(HOME) + "; mkdir -p \"$H\"; install -m 0600 " + q(staged.absolutePath) + " \"$H/config.dae\"; echo '配置已保存'")
+            root("H=" + q(HOME) + "; mkdir -p \"$H\"; cp " + q(staged.absolutePath) + " \"$H/config.dae\"; chmod 0600 \"$H/config.dae\"; echo '配置已保存'")
         } catch (error: Exception) {
             RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
         }
