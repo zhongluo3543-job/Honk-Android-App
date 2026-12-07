@@ -35,7 +35,7 @@ object RootRuntime {
                 .bufferedReader().use { it.readText() }
                 .replace(
                     Regex("data_dir\\s*:\\s*'[^']*'"),
-                    "data_dir: '$HOME/data'"
+                    "data_dir: '$HOME/honk/data'"
                 )
             config.writeText(template)
         } catch (error: Exception) {
@@ -44,8 +44,8 @@ object RootRuntime {
 
         val script = """
             set -eu
-            mkdir -p '$HOME/bin' '$HOME/run' '$HOME/data'
-            chmod 0700 '$HOME' '$HOME/run' '$HOME/data'
+            mkdir -p '$HOME/bin' '$HOME/run' '$HOME/honk/data'
+            chmod 0700 '$HOME' '$HOME/run' '$HOME/honk' '$HOME/honk/data'
             chmod 0755 '$HOME/bin'
             install_atomic() {
               src="${'$'}1"
@@ -57,6 +57,8 @@ object RootRuntime {
             }
             install_atomic ${q(core.absolutePath)} '$BIN/honk-core'
             install_atomic ${q(boxctl.absolutePath)} '$BIN/boxctl'
+            # boxctl monitor probes the conventional Honk executable name; this is the same Core binary.
+            ln -sfn honk-core '$BIN/honk'
             if [ ! -s '$HOME/config.dae' ]; then
               cp ${q(config.absolutePath)} '$HOME/config.dae.new'
               chmod 0600 '$HOME/config.dae.new'
@@ -64,6 +66,11 @@ object RootRuntime {
             fi
             printf '%s\n' 'Honk 运行文件已部署'
         """.trimIndent()
+        // Keep existing user configuration, but correct the exact old app-generated data_dir mismatch.
+        val dataDirMigration = root(
+            "if [ -f '$HOME/config.dae' ]; then sed -i \\\"s#data_dir: '$HOME/data'#data_dir: '$HOME/honk/data'#g\\\" '$HOME/config.dae'; fi"
+        )
+        if (!dataDirMigration.ok) return dataDirMigration
         val deployed = root(script)
         if (!deployed.ok) return deployed
         val database = DatabaseBootstrap.ensure(context, HOME, BIN)
@@ -103,10 +110,21 @@ object RootRuntime {
         """.trimIndent()
     )
 
-    fun status(): RootResult = root(
-        "'$BIN/boxctl' --home '$HOME' --core honk --bin-path '$BIN/honk-core' --config '$HOME/config.dae' status && " +
-            "'$BIN/boxctl' --home '$HOME' monitor status"
-    )
+    fun status(): RootResult {
+        val result = root(
+            "'$BIN/boxctl' --home '$HOME' --core honk --bin-path '$BIN/honk-core' --config '$HOME/config.dae' status && " +
+                "'$BIN/boxctl' --home '$HOME' monitor status"
+        )
+        if (!result.ok) return result
+        val cleanOutput = result.output.lineSequence().map { line ->
+            line.replace(Regex(",\\s*TUN\\s*[^,]*"), "")
+                .replace(Regex(",\\s*Fake-IP IPv[46][^,]*"), "")
+                .replace(Regex(",\\s*Mihomo[^,]*"), "")
+                .replace(Regex(",\\s*Sing-box[^,]*"), "")
+                .trim()
+        }.filter { it.isNotBlank() }.joinToString("\\n")
+        return result.copy(output = cleanOutput)
+    }
 
     fun start(): RootResult = root(
         """
