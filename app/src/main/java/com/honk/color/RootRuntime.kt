@@ -66,9 +66,9 @@ object RootRuntime {
             fi
             printf '%s\n' 'Honk 运行文件已部署'
         """.trimIndent()
-        // Keep existing user configuration, but correct the exact old app-generated data_dir mismatch.
+        // boxctl always passes --data-dir=$HOME/honk/data; keep global.data_dir identical.
         val dataDirMigration = root(
-            "if [ -f '$HOME/config.dae' ]; then sed -i \"s#data_dir: '$HOME/data'#data_dir: '$HOME/honk/data'#g\" '$HOME/config.dae'; fi"
+            "if [ -f '$HOME/config.dae' ]; then sed -i -E \"s#^([[:space:]]*data_dir:[[:space:]]*).*$#\\\\1'$HOME/honk/data'#\" '$HOME/config.dae'; fi"
         )
         if (!dataDirMigration.ok) return dataDirMigration
         val deployed = root(script)
