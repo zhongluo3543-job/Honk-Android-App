@@ -35,7 +35,7 @@
 
 `boxctl boot` 先按当前 Wi-Fi 状态应用策略，再启动内部 monitor worker。它通过 Route Netlink 监听网络变化，600ms 静默防抖（最多 2 秒），并在监听异常时重试；优先用 `cmd wifi status` 识别 Wi-Fi，备用 `getprop`、`ip`、`iw`、`iwconfig`，支持 `wlan` / `swlan`。当前策略为蜂窝数据代理：Wi-Fi 连接停止 Honk，Wi-Fi 断开后启动 Honk，不做 SSID/BSSID 匹配。App 安装 `/data/adb/service.d/90-honk-only.sh`，开机完成后执行 `boxctl boot`。
 
-这沿用 boxctl 已有的 PID 检查、旧进程清理、配置检查、启动存活探测和停止回收流程。App 层串行执行 Root 操作，防止连续点击并发触发服务生命周期。首页只保留手动启停；手动启动走 `boot` 并遵守网络策略，停止走 `down`。`up` 不用于首页按钮，因为它会直接启动 Core，可能在 Wi-Fi 已连接时破坏 Wi-Fi 直连策略。`global.data_dir` 在部署/保存配置后原子统一为 `/data/adb/honk-only/honk/data`，与 boxctl 传给 Honk 的 `-d` 参数一致。AsteriskBOX 的模块化 Root 生命周期、状态快照和操作串行化作为设计参考；没有复制其 Sing-box 数据面，也没有把其守护进程与 Honk 的 boxctl 生命周期叠加。
+这沿用 boxctl 已有的 PID 检查、旧进程清理、配置检查、启动存活探测和停止回收流程。App 层串行执行 Root 操作，防止连续点击并发触发服务生命周期。首页只保留手动启停；手动启动走 `boot` 并遵守网络策略，停止走 `down`。`up` 不用于首页按钮，因为它会直接启动 Core，可能在 Wi-Fi 已连接时破坏 Wi-Fi 直连策略。`global.data_dir` 在部署/保存配置后原子统一为 `/data/adb/honk-only/honk/data`，与 boxctl 在 `service/command.rs` 中实际传给 Honk 的 `-d` 参数一致。AsteriskBOX 的模块化 Root 生命周期、状态快照和操作串行化作为设计参考；没有复制其 Sing-box 数据面，也没有把其守护进程与 Honk 的 boxctl 生命周期叠加。
 
 ## 运行目录
 
@@ -63,4 +63,4 @@
 
 ## Honk Core 路径与状态展示
 
-`honk-core` 启动时由 boxctl 使用 `/data/adb/honk-only/honk/data` 作为 `--data-dir`，因此 `config.dae` 中的 `global.data_dir` 也必须指向同一路径。App 会将 `global.data_dir` 统一设置为 `/data/adb/honk-only/honk/data`，与 boxctl 实际传入的 `--data-dir` 保持一致。旧数据目录不会被删除。boxctl 内置网络监控仍会探测传统名称 `bin/honk`，安装时创建指向 `honk-core` 的软链接以兼容该探测；APK 仍只携带一个 Honk Core 文件。首页状态输出仅保留 Honk 相关字段，不显示通用 TUN、Fake-IP 或其他代理核心字段。
+`honk-core` 启动时由 boxctl 使用 `/data/adb/honk-only/honk/data` 作为 `-d` 参数的目录，因此 `config.dae` 中的 `global.data_dir` 也必须指向同一路径。App 会将 `global.data_dir` 统一设置为 `/data/adb/honk-only/honk/data`，与 boxctl 实际传入的 `-d` 参数保持一致。旧数据目录不会被删除。boxctl 内置网络监控仍会探测传统名称 `bin/honk`，安装时创建指向 `honk-core` 的软链接以兼容该探测；APK 仍只携带一个 Honk Core 文件。首页状态输出仅保留 Honk 相关字段，不显示通用 TUN、Fake-IP 或其他代理核心字段。
