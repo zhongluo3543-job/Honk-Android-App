@@ -38,7 +38,7 @@ object RootRuntime {
             val template = context.assets.open("runtime/config.example.dae")
                 .bufferedReader().use { it.readText() }
                 .replace(
-                    Regex("data_dir\\s*:\\s*'[^']*'"),
+                    Regex("data_dir\\s*:\\s*.*"),
                     "data_dir: '$DATA_DIR'"
                 )
             config.writeText(template)
@@ -103,7 +103,7 @@ object RootRuntime {
             """
             set -eu
             grep -Eq '^[[:space:]]*data_dir[[:space:]]*:' $configPath || { echo 'config.dae 中未找到 global.data_dir'; exit 1; }
-            sed -E 's#^([[:space:]]*data_dir:[[:space:]]*).*#\\1\"$dataDir\"#' $configPath > $temporaryPath
+            sed -E 's#^([[:space:]]*data_dir:[[:space:]]*).*#\1"$dataDir"#' $configPath > $temporaryPath
             chmod 0600 $temporaryPath
             mv -f $temporaryPath $configPath
             echo 'global.data_dir 已与 boxctl 运行目录统一'
