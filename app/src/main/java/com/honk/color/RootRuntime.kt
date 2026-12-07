@@ -26,15 +26,19 @@ object RootRuntime {
         try {
             copyAsset(context, "runtime/honk-core", core)
             copyAsset(context, "runtime/boxctl", boxctl)
-            copyAsset(context, "runtime/config.example.dae", config)
+            val template = context.assets.open("runtime/config.example.dae").bufferedReader().use { it.readText() }
+                .replace(
+                    "data_dir: '/data/user/0/com.boxproxy.honk/files/box/honk/data'",
+                    "data_dir: '/data/adb/honk-only/data'"
+                )
+            config.writeText(template)
         } catch (error: Exception) {
             return RootResult(1, "APK 内置运行文件缺失：" + (error.message ?: "unknown"))
         }
         val script = "set -e; H=" + q(HOME) + "; mkdir -p \"$H/bin\" \"$H/run\" \"$H/data\"; " +
             "install -m 0755 " + q(core.absolutePath) + " \"$H/bin/honk-core\"; " +
             "install -m 0755 " + q(boxctl.absolutePath) + " \"$H/bin/boxctl\"; " +
-            "if [ ! -s \"$H/config.dae\" ]; then install -m 0600 " + q(config.absolutePath) + " \"$H/config.dae\"; " +
-            "sed -i 's#data_dir:.*#data_dir: \'/data/adb/honk-only/data\'#' \"$H/config.dae\"; fi; " +
+            "if [ ! -s \"$H/config.dae\" ]; then install -m 0600 " + q(config.absolutePath) + " \"$H/config.dae\"; fi; " +
             "echo '运行文件已部署到 " + HOME + "'; " +
             "\"$H/bin/boxctl\" --home \"$H\" status 2>&1 || true"
         return root(script)
