@@ -29,7 +29,7 @@ Honk-Android-App/
 
 克隆源码时使用 `git clone --recurse-submodules`（或在已有仓库执行 `git submodule update --init --recursive`）。工作流只允许手动触发：GitHub → Actions → **Build Honk Color APK** → **Run workflow**。Push 和普通提交不会触发构建。
 
-工作流下载 Honk Android `v1.0.13` 的 Core、boxctl 和配置模板，逐一校验 SHA-256 与 ARM64 ELF，再构建并检查 APK 包名及内置资源。APK Artifact 名称为 `Honk-Color-1.0.0-arm64-debug`。
+工作流先检查上游子模块提交，再下载 Honk Android `v1.0.13` 的 Core、boxctl 和配置模板，逐一校验 SHA-256 与 ARM64 ELF。构建后会从 APK 重新解包并再次校验哈希/架构，同时检查包名、zipalign 和签名。APK Artifact 名称为 `Honk-Color-1.0.0-arm64-debug`。
 
 **构建边界：** 当前 CI 将上游已发布的固定哈希二进制集成进 APK；Honk Rust 核心完整源码通过固定子模块纳入工程，但当前工作流不重新交叉编译 Rust Core。产物是 Debug 签名 APK，不是使用用户私钥签名的正式 Release 包。
 

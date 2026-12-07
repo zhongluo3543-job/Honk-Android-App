@@ -3,10 +3,11 @@
 ## 构建时自动检查
 
 - [ ] Honk Core / boxctl / DAE 模板下载成功且 SHA-256 匹配
-- [ ] 两个 ELF 均为 AArch64
-- [ ] Gradle APK 构建成功
+- [ ] 两个 ELF 均为 ELF64 AArch64（必须匹配，不只是打印信息）
+- [ ] Gradle 使用固定 Java / Gradle / Android SDK 版本构建成功
 - [ ] APK applicationId 为 `com.honk.color`
-- [ ] APK 内包含 Core、boxctl、DAE 模板
+- [ ] APK 解包后的 Core、boxctl、DAE 模板哈希与发布资产一致
+- [ ] APK zipalign 与 apksigner 校验成功
 - [ ] SHA256SUMS 生成并与 APK 一同上传
 
 ## 真机验收（PLZ110 / Android 17 / KernelSU）

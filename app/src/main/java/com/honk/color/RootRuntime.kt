@@ -61,8 +61,7 @@ object RootRuntime {
               chmod 0600 '$HOME/config.dae.new'
               mv -f '$HOME/config.dae.new' '$HOME/config.dae'
             fi
-            printf '%s\\n' 'Honk 运行文件已部署'
-            '$BIN/boxctl' --home '$HOME' --core honk --bin-path '$BIN/honk-core' --config '$HOME/config.dae' status 2>&1 || true
+            printf '%s\n' 'Honk 运行文件已部署'
         """.trimIndent()
         return root(script)
     }
@@ -76,7 +75,7 @@ object RootRuntime {
         test -x '$BIN/boxctl' || { echo 'boxctl 未安装，请重新打开应用部署运行文件'; exit 1; }
         test -x '$BIN/honk-core' || { echo 'honk-core 未安装'; exit 1; }
         test -s '$HOME/config.dae' || { echo '缺少 config.dae'; exit 1; }
-        if grep -Eq 'your-password|[.]example[.]com|00000000-0000-0000-0000-000000000000' '$HOME/config.dae'; then
+        if awk '!/^[[:space:]]*#/ { sub(/[[:space:]]+#.*/, ""); print }' '$HOME/config.dae' | grep -Eiq 'your-password|your-subscription-url|00000000-0000-0000-0000-000000000000|@(hk|tw|sg|jp|us|cdn)[.]example[.]com'; then
           echo '当前仍是示例配置，请先在配置页替换示例节点或订阅信息'
           exit 2
         fi

@@ -9,11 +9,13 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout project and pinned upstream source
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          fetch-depth: 1
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -21,51 +23,43 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Install pinned Android SDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.13"
           cache-disabled: true
 
-      - name: Fetch pinned Honk ARM64 runtime
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p app/src/main/assets/runtime
-          curl -fL --retry 3 --retry-delay 2 \
-            https://github.com/Wcoom/honk-android/releases/download/v1.0.13/honk-android-arm64 \
-            -o app/src/main/assets/runtime/honk-core
-          curl -fL --retry 3 --retry-delay 2 \
-            https://github.com/Wcoom/honk-android/releases/download/v1.0.13/boxctl-android-arm64 \
-            -o app/src/main/assets/runtime/boxctl
-          curl -fL --retry 3 --retry-delay 2 \
-            https://github.com/Wcoom/honk-android/releases/download/v1.0.13/config.example.dae \
-            -o app/src/main/assets/runtime/config.example.dae
-          echo "59dec2d278614082d5fd58ca99a4a68f03d93741b9c0f404e6b8c37a923b0b48  app/src/main/assets/runtime/honk-core" | sha256sum -c -
-          echo "563e7246a11973dcd8e918bcac89822504c716e8b7defc7b645fdf0e60a9002c  app/src/main/assets/runtime/boxctl" | sha256sum -c -
-          echo "bf1fd2b03d35b74efc5cc02a87d3aa5732aa7fd0a748e6bd73869d06de1dfc15  app/src/main/assets/runtime/config.example.dae" | sha256sum -c -
-          file app/src/main/assets/runtime/honk-core app/src/main/assets/runtime/boxctl
-          readelf -h app/src/main/assets/runtime/honk-core | grep -E 'Class:|Machine:'
-          readelf -h app/src/main/assets/runtime/boxctl | grep -E 'Class:|Machine:'
-
-      - name: Check project structure
+      - name: Check source pin and project integration
         run: bash scripts/check-project.sh
 
-      - name: Build APK
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Fetch and verify pinned Honk ARM64 runtime
+        run: bash scripts/fetch-runtime.sh
 
-      - name: Verify APK contents and package
+      - name: Build APK
+        run: |
+          gradle --version
+          gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK and prepare artifact
         shell: bash
         run: |
           set -euo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
-          test -s "$APK"
-          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-          test -x "$AAPT"
-          "$AAPT" dump badging "$APK" | grep -F "package: name='com.honk.color'"
-          unzip -l "$APK" | grep -F 'assets/runtime/honk-core'
-          unzip -l "$APK" | grep -F 'assets/runtime/boxctl'
-          unzip -l "$APK" | grep -F 'assets/runtime/config.example.dae'
+          bash scripts/verify-apk.sh "$APK"
           mkdir -p dist
           cp "$APK" dist/Honk-Color-1.0.0-arm64-debug.apk
           sha256sum dist/Honk-Color-1.0.0-arm64-debug.apk | tee dist/SHA256SUMS.txt
