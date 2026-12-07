@@ -3,20 +3,20 @@
 ## 目标与边界
 
 - Android applicationId 固定为 `com.honk.color`。
-- APK 内置 ARM64 `honk-core`、匹配版本的 `boxctl` 和示例 DAE 配置；不要求用户单独安装 Core。
+- APK 只内置 Honk ARM64 `honk-core`、匹配版本的 `boxctl` 和示例 DAE 配置；不打包 Mihomo、Sing-box、Meow 或其他代理 Core。
 - Core 工作目录固定为 `/data/adb/honk-only`，与旧的 Honk4Magisk 路径分开。
 - Doona 是 Honk Core 内嵌的 Native UI，通过 `http://127.0.0.1:9527/ui/` 访问，不再单独打包一套 Web 面板。
 - App 不提供 Wi-Fi 匹配、SSID/BSSID 匹配或共享网络控制界面。
 - 不修改 Android Private DNS。
-- `boxctl` 是 Core 生命周期与路由规则的唯一管理者；App 不直接启动第二个 honk-core 进程，也不额外创建另一个守护进程，避免重复核心进程。
+- `boxctl` 是 Core 生命周期、网络监听和路由规则的唯一管理者；App 不直接启动第二个 honk-core 进程，也不安装独立 `honk-wifid`。
 
 ## 组件职责
 
 | 路径 | 职责 |
 |---|---|
 | `app/` | Compose Material 3 UI、配置/日志页面、Doona WebView、Root 命令入口 |
-| `app/src/main/java/com/honk/color/RootRuntime.kt` | Root 运行文件部署、原子替换、配置备份、状态/启停/日志 |
-| `app/src/main/java/com/honk/color/service/HonkServiceController.kt` | Mutex 串行化 Root 操作，统一 App 服务入口，不创建额外守护进程 |
+| `app/src/main/java/com/honk/color/RootRuntime.kt` | Root 运行文件部署、开机入口、配置备份、状态/启停/日志 |
+| `app/src/main/java/com/honk/color/DatabaseBootstrap.kt` | 安全初始化 boxctl profile、修复共享 schema 兼容字段、启用网络策略 |\n| `app/src/main/java/com/honk/color/service/HonkServiceController.kt` | Mutex 串行化 Root 操作，不创建额外守护进程 |
 | `upstream/honk-android/` | 固定到 Honk Android v1.0.13 对应上游提交，包含 Honk Core、BoxProxy Rust 后端、boxctl、Doona 嵌入式资源与构建说明 |
 | `scripts/` | 本地构建前检查与工程完整性检查 |
 | `.github/workflows/` | 手动触发 APK 构建、校验 ARM64 ELF、校验 applicationId、上传 APK 和 SHA256 |
@@ -24,13 +24,16 @@
 
 ## 服务控制模型
 
-服务启动/停止不是 App 自己 fork Core，而是调用随 APK 部署的同版本 `boxctl`：
+服务启动/停止不是 App 自己 fork Core，而是调用随 APK 部署的同版本 `boxctl`。自动网络识别使用 `boxctl` 内置 monitor，不安装第二个守护二进制：
 
 - 状态：`boxctl --home ... --core honk --bin-path ... --config ... status`
 - 启动：`boxctl --home ... --core honk --bin-path ... --config ... up ebpf`
 - 停止：`boxctl --home ... --core honk --bin-path ... --config ... down`
+- 开机/自动策略：`boxctl --home ... --core honk --bin-path ... --config ... boot`
 
-这沿用 boxctl 已有的 PID 检查、旧进程清理、配置检查、启动存活探测和停止回收流程。App 层串行执行 Root 操作，防止连续点击并发触发服务生命周期。AsteriskBOX 的模块化 Root 生命周期、状态快照和操作串行化作为设计参考；没有复制其 Sing-box 数据面，也没有把其守护进程与 Honk 的 boxctl 生命周期叠加。
+`boxctl boot` 先按当前 Wi-Fi 状态应用策略，再启动内部 monitor worker。它通过 Route Netlink 监听网络变化，600ms 静默防抖（最多 2 秒），并在监听异常时重试；优先用 `cmd wifi status` 识别 Wi-Fi，备用 `getprop`、`ip`、`iw`、`iwconfig`，支持 `wlan` / `swlan`。当前策略为蜂窝数据代理：Wi-Fi 连接停止 Honk，Wi-Fi 断开后启动 Honk，不做 SSID/BSSID 匹配。App 安装 `/data/adb/service.d/90-honk-only.sh`，开机完成后执行 `boxctl boot`。
+
+这沿用 boxctl 已有的 PID 检查、旧进程清理、配置检查、启动存活探测和停止回收流程。App 层串行执行 Root 操作，防止连续点击并发触发服务生命周期。首页只保留手动启停；手动启动走 `boot` 并遵守网络策略，停止走 `down`，后续网络变化仍由 monitor 决定是否恢复服务。AsteriskBOX 的模块化 Root 生命周期、状态快照和操作串行化作为设计参考；没有复制其 Sing-box 数据面，也没有把其守护进程与 Honk 的 boxctl 生命周期叠加。
 
 ## 运行目录
 
@@ -51,4 +54,4 @@
 
 ## 首次数据库初始化
 
-首次部署后，App 先让 boxctl 执行自身 schema migration，再将 `box.db`（含 WAL/SHM sidecar）复制到 App 私有目录，通过 Android SQLite 补齐缺失的 `runtime_profile.id=1` 与 `cnip_settings.id=1` 默认记录。仅在记录缺失时插入，不覆盖已有行；修改后的数据库先备份为 `box.db.profile-init.bak`，确认 Honk Core 未运行后再原子替换。状态刷新本身仍然只读。
+首次部署后，App 先让 boxctl 执行自身 schema migration，再将 `box.db`（含 WAL/SHM sidecar）复制到 App 私有目录，通过 Android SQLite 补齐缺失的 `runtime_profile.id=1` 与 `cnip_settings.id=1` 默认记录。Mihomo 兼容字段固定为 `disable`（不代表集成 Mihomo Core），DNS 劫持模式只使用 boxctl 支持的合法值；网络策略固定为 Wi-Fi 连接停止、Wi-Fi 断开启动。仅在 Core 未运行时替换数据库，原数据库备份保留为 `box.db.profile-init.bak`。状态刷新本身仍然只读。

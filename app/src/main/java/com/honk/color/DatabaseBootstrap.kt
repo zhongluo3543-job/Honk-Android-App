@@ -57,7 +57,7 @@ object DatabaseBootstrap {
                             "tproxy_port" to "12345",
                             "redir_port" to "9797",
                             "quic" to "disable",
-                            "mihomo_dns_forward" to "",
+                            "mihomo_dns_forward" to "disable",
                             "mihomo_dns_port" to "",
                             "proxy_tcp" to 1L,
                             "proxy_udp" to 1L,
@@ -78,6 +78,7 @@ object DatabaseBootstrap {
                         )
                     )
                     val dnsModeChanged = repairDnsHijackMode(db)
+                    val mihomoForwardChanged = repairMihomoDnsForward(db)
                     val cnipChanged = insertIfMissing(
                         db,
                         "cnip_settings",
@@ -93,7 +94,9 @@ object DatabaseBootstrap {
                             "ipv6_url" to ""
                         )
                     )
-                    changed = profileChanged || cnipChanged || dnsModeChanged
+                    val networkControlChanged = ensureNetworkControl(db)
+                    changed = profileChanged || cnipChanged || dnsModeChanged ||
+                        mihomoForwardChanged || networkControlChanged
                     db.setTransactionSuccessful()
                 } finally {
                     db.endTransaction()
@@ -150,6 +153,90 @@ object DatabaseBootstrap {
         val values = ContentValues().apply { put("dns_hijack_mode", "tproxy") }
         return db.update("runtime_profile", values, "id = 1", null) > 0
     }
+
+
+    private fun repairMihomoDnsForward(db: SQLiteDatabase): Boolean {
+        val current = db.rawQuery(
+            "SELECT mihomo_dns_forward FROM runtime_profile WHERE id = 1 LIMIT 1",
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else return false
+        }
+        if (current == "enable" || current == "disable") return false
+        val values = ContentValues().apply { put("mihomo_dns_forward", "disable") }
+        return db.update("runtime_profile", values, "id = 1", null) > 0
+    }
+
+    /** boxctl's own monitor: Wi-Fi connected => stop; Wi-Fi disconnected => start Honk. */
+    private fun ensureNetworkControl(db: SQLiteDatabase): Boolean {
+        val table = when {
+            tableExists(db, "network_match_settings") -> "network_match_settings"
+            tableExists(db, "wifi_match_settings") -> "wifi_match_settings"
+            else -> {
+                db.execSQL(
+                    """
+                    CREATE TABLE network_match_settings (
+                        id INTEGER PRIMARY KEY CHECK(id = 1),
+                        network_control_enabled INTEGER NOT NULL,
+                        use_on_wifi_disconnect INTEGER NOT NULL,
+                        use_on_wifi_connect INTEGER NOT NULL,
+                        network_enable_on_unmatched INTEGER NOT NULL DEFAULT 1,
+                        network_enable_on_matched INTEGER NOT NULL DEFAULT 1,
+                        matched_action TEXT NOT NULL DEFAULT 'enable',
+                        unmatched_action TEXT NOT NULL DEFAULT 'stop',
+                        enable_ssid_matching INTEGER NOT NULL,
+                        enable_network_control_log INTEGER NOT NULL,
+                        list_mode TEXT NOT NULL,
+                        switch_config INTEGER NOT NULL DEFAULT 0,
+                        matched_config_name TEXT NOT NULL DEFAULT '',
+                        unmatched_config_name TEXT NOT NULL DEFAULT '',
+                        matched_script_name TEXT NOT NULL DEFAULT '',
+                        unmatched_script_name TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+                "network_match_settings"
+            }
+        }
+        val defaults = mapOf(
+            "id" to 1L,
+            "network_control_enabled" to 1L,
+            "use_on_wifi_disconnect" to 1L,
+            "use_on_wifi_connect" to 0L,
+            "enable_ssid_matching" to 0L,
+            "enable_network_control_log" to 1L,
+            "list_mode" to "blacklist"
+        )
+        val inserted = insertIfMissing(db, table, defaults)
+        val isCorrect = db.rawQuery(
+            "SELECT network_control_enabled, use_on_wifi_disconnect, use_on_wifi_connect, enable_ssid_matching, enable_network_control_log, list_mode FROM $table WHERE id = 1 LIMIT 1",
+            null
+        ).use { cursor ->
+            cursor.moveToFirst() &&
+                cursor.getInt(0) == 1 &&
+                cursor.getInt(1) == 1 &&
+                cursor.getInt(2) == 0 &&
+                cursor.getInt(3) == 0 &&
+                cursor.getInt(4) == 1 &&
+                cursor.getString(5) == "blacklist"
+        }
+        if (isCorrect) return inserted
+        val values = ContentValues().apply {
+            put("network_control_enabled", 1)
+            put("use_on_wifi_disconnect", 1)
+            put("use_on_wifi_connect", 0)
+            put("enable_ssid_matching", 0)
+            put("enable_network_control_log", 1)
+            put("list_mode", "blacklist")
+        }
+        return inserted || db.update(table, values, "id = 1", null) > 0
+    }
+
+    private fun tableExists(db: SQLiteDatabase, table: String): Boolean =
+        db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            arrayOf(table)
+        ).use { it.moveToFirst() }
 
     private fun insertIfMissing(db: SQLiteDatabase, table: String, defaults: Map<String, Any>): Boolean {
         require(table.matches(Regex("[a-z_]+"))) { "非法数据库表名" }

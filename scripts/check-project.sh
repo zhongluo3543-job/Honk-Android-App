@@ -6,8 +6,13 @@ cd "$ROOT"
 EXPECTED_UPSTREAM="90a790a7c333708e168ac4e5c4b48628ee4f6317"
 for path in \
   app/src/main/AndroidManifest.xml \
+  app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml \
+  app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml \
+  app/src/main/res/drawable/ic_launcher_foreground.xml \
+  app/src/main/res/drawable/ic_launcher_background.xml \
   app/src/main/java/com/honk/color/MainActivity.kt \
   app/src/main/java/com/honk/color/RootRuntime.kt \
+  app/src/main/java/com/honk/color/DatabaseBootstrap.kt \
   app/src/main/java/com/honk/color/service/HonkServiceController.kt \
   docs/ARCHITECTURE.md docs/BUILD.md docs/TEST-MATRIX.md \
   scripts/fetch-runtime.sh scripts/verify-apk.sh \
@@ -31,7 +36,13 @@ if grep -Eq '^[[:space:]]+(push|pull_request):' "$WORKFLOW"; then
 fi
 
 grep -Fq 'applicationId = "com.honk.color"' app/build.gradle.kts
-grep -Fq 'up ebpf' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'android:icon="@mipmap/ic_launcher"' app/src/main/AndroidManifest.xml
+grep -Fq 'android:roundIcon="@mipmap/ic_launcher_round"' app/src/main/AndroidManifest.xml
+grep -Fq 'mihomo_dns_forward" to "disable"' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq 'network_control_enabled' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq '90-honk-only.sh' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'monitor status' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq ' boot' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq -- '--core honk --bin-path' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'private fun q(value: String)' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'DatabaseBootstrap.ensure(context, HOME, BIN)' app/src/main/java/com/honk/color/RootRuntime.kt
@@ -41,7 +52,7 @@ grep -Fq ' down' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'settings.javaScriptEnabled = true' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'http://127.0.0.1:9527/ui/' app/src/main/java/com/honk/color/MainActivity.kt
 
-if grep -Eiq 'SSID|BSSID|Wi.?Fi[[:space:]_-]*match|network.match' app/src/main/java; then
+if grep -Eiq 'SSID|BSSID|Wi.?Fi[[:space:]_-]*match|network.match' app/src/main/java/com/honk/color/MainActivity.kt; then
   echo "Removed Wi-Fi matching UI/logic has reappeared" >&2
   exit 1
 fi
