@@ -22,7 +22,7 @@ object DatabaseBootstrap {
         if (!stagedShm.exists()) stagedShm.createNewFile()
         val prepare = """
             set -eu
-            '$bin/boxctl' --home '$home' --core honk --bin-path '$bin/honk-core' --config '$home/config.dae' status >/dev/null 2>&1 || :
+            '$bin/boxctl' --home '$home' --core honk --bin-path '$bin/honk' --config '$home/config.dae' status >/dev/null 2>&1 || :
             test -s '$home/box.db' || { echo 'boxctl 未能创建 box.db'; exit 1; }
             cp '$home/box.db' '${stage}'
             if [ -f '$home/box.db-wal' ]; then cp '$home/box.db-wal' '${stage}-wal'; else rm -f '${stage}-wal'; fi
@@ -119,7 +119,7 @@ object DatabaseBootstrap {
         val commit = """
             set -eu
             test -s '$home/box.db' || { echo '原 box.db 不存在，拒绝替换'; exit 1; }
-            if pidof honk-core >/dev/null 2>&1; then
+            if pidof honk >/dev/null 2>&1 || pidof honk-core >/dev/null 2>&1; then
               echo 'Honk Core 正在运行，拒绝在线替换数据库；请先停止服务再重新打开应用'
               exit 1
             fi
