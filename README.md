@@ -1,20 +1,39 @@
 # Honk Color Android
 
-- Application ID: `com.honk.color`
-- Bundled runtime: Honk Android ARM64 `v1.0.13` and matching `boxctl`
-- Runtime home: `/data/adb/honk-only`
-- Embedded Doona panel: `http://127.0.0.1:9527/ui/`
-- Build output: `app/build/outputs/apk/debug/app-debug.apk`
+Android 端 Honk Root 控制应用，包名固定为 `com.honk.color`。
 
-## Build
+## 功能
 
-Run the workflow manually from GitHub Actions using **Run workflow**. The workflow downloads the pinned upstream ARM64 runtime, verifies SHA-256, embeds both executables and the sanitized sample config into the APK, and builds the installable debug APK. Pushes and commits do not trigger a build. No separate core APK or manual core installation is required.
+- APK 内置 ARM64 Honk Core 与匹配版本的 `boxctl`，无需独立安装 Core。
+- 首次启动部署到 `/data/adb/honk-only`，原子更新二进制，不覆盖已有配置。
+- 使用 `boxctl` 统一管理状态、启动、停止，避免 App 直接 fork 多个 Core。
+- 配置编辑、保存前备份、运行日志。
+- Doona 使用 Honk Core 内嵌 Native UI：`http://127.0.0.1:9527/ui/`。
+- 不提供 Wi-Fi 匹配/共享网络 UI，不修改 Android Private DNS。
+- Material 3 Compose 简约界面与圆滑流量图表组件。
 
-## First launch
+## 工程结构
 
-1. Grant Root access to Honk.
-2. The app installs the bundled `honk-core` and `boxctl` into `/data/adb/honk-only/bin`.
-3. Existing `/data/adb/honk-only/config.dae` is preserved. If absent, the sanitized example is installed; replace example nodes/subscriptions before starting.
-4. Start/stop uses the bundled `boxctl` lifecycle commands. The Doona tab opens the core's embedded native UI.
+```text
+Honk-Android-App/
+├── app/                         # Android Compose App
+├── upstream/honk-android/       # 固定版本的上游源码子模块
+├── docs/                        # 架构、构建、验收说明
+├── scripts/                     # 工程检查
+├── .github/workflows/           # 手动构建 APK
+└── LICENSE / LICENSES/          # 项目与第三方许可
+```
 
-The app does not implement an independent Wi-Fi matching UI. Network/service policy remains in the Honk runtime and Doona management plane.
+## 构建
+
+工作流只允许手动触发：GitHub → Actions → **Build Honk Color APK** → **Run workflow**。Push 和普通提交不会触发构建。
+
+工作流下载 Honk Android `v1.0.13` 的 Core、boxctl 和配置模板，逐一校验 SHA-256 与 ARM64 ELF，再构建并检查 APK 包名及内置资源。APK Artifact 名称为 `Honk-Color-1.0.0-arm64-debug`。
+
+**构建边界：** 当前 CI 将上游已发布的固定哈希二进制集成进 APK；Honk Rust 核心完整源码通过固定子模块纳入工程，但当前工作流不重新交叉编译 Rust Core。产物是 Debug 签名 APK，不是使用用户私钥签名的正式 Release 包。
+
+## 目录
+
+运行目录：`/data/adb/honk-only`。首次安装配置从官方示例模板生成；后续 App 更新保留用户配置。保存配置时会保留 `config.dae.bak`。
+
+详见 [架构说明](docs/ARCHITECTURE.md)、[构建说明](docs/BUILD.md) 和 [验收清单](docs/TEST-MATRIX.md)。

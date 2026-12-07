@@ -1,4 +1,4 @@
-name: Build Honk Final APK
+name: Build Honk Color APK
 
 on:
   workflow_dispatch:
@@ -10,8 +10,10 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
+      - name: Checkout project and pinned upstream source
         uses: actions/checkout@v5
+        with:
+          submodules: recursive
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -43,24 +45,35 @@ jobs:
           echo "563e7246a11973dcd8e918bcac89822504c716e8b7defc7b645fdf0e60a9002c  app/src/main/assets/runtime/boxctl" | sha256sum -c -
           echo "bf1fd2b03d35b74efc5cc02a87d3aa5732aa7fd0a748e6bd73869d06de1dfc15  app/src/main/assets/runtime/config.example.dae" | sha256sum -c -
           file app/src/main/assets/runtime/honk-core app/src/main/assets/runtime/boxctl
+          readelf -h app/src/main/assets/runtime/honk-core | grep -E 'Class:|Machine:'
+          readelf -h app/src/main/assets/runtime/boxctl | grep -E 'Class:|Machine:'
 
-      - name: Build final APK
+      - name: Check project structure
+        run: bash scripts/check-project.sh
+
+      - name: Build APK
         run: gradle :app:assembleDebug --no-daemon
 
-      - name: Verify APK
+      - name: Verify APK contents and package
         shell: bash
         run: |
           set -euo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
-          sha256sum "$APK" | tee app/build/outputs/apk/debug/SHA256SUMS.txt
+          aapt dump badging "$APK" | grep -F "package: name='com.honk.color'"
+          unzip -l "$APK" | grep -F 'assets/runtime/honk-core'
+          unzip -l "$APK" | grep -F 'assets/runtime/boxctl'
+          unzip -l "$APK" | grep -F 'assets/runtime/config.example.dae'
+          mkdir -p dist
+          cp "$APK" dist/Honk-Color-1.0.0-arm64-debug.apk
+          sha256sum dist/Honk-Color-1.0.0-arm64-debug.apk | tee dist/SHA256SUMS.txt
 
-      - name: Upload final APK
+      - name: Upload installable APK and checksum
         uses: actions/upload-artifact@v4
         with:
-          name: Honk-Color-1.0.0-arm64-runtime
+          name: Honk-Color-1.0.0-arm64-debug
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/debug/SHA256SUMS.txt
+            dist/Honk-Color-1.0.0-arm64-debug.apk
+            dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
