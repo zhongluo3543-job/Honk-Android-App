@@ -43,7 +43,7 @@
 /data/adb/honk-only/
 ├── bin/
 │   ├── honk-core
-│   ├── honk -> honk-core  # boxctl monitor 兼容入口
+│   ├── honk -> honk-core  # boxctl 的进程身份校验入口
 │   └── boxctl
 ├── config.dae
 ├── config.dae.bak
