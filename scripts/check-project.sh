@@ -34,6 +34,9 @@ grep -Fq 'applicationId = "com.honk.color"' app/build.gradle.kts
 grep -Fq 'up ebpf' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq -- '--core honk --bin-path' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'private fun q(value: String)' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'DatabaseBootstrap.ensure(context, HOME, BIN)' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'runtime_profile' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq 'box.db.profile-init.bak' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
 grep -Fq ' down' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'settings.javaScriptEnabled = true' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'http://127.0.0.1:9527/ui/' app/src/main/java/com/honk/color/MainActivity.kt

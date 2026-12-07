@@ -63,7 +63,10 @@ object RootRuntime {
             fi
             printf '%s\n' 'Honk 运行文件已部署'
         """.trimIndent()
-        return root(script)
+        val deployed = root(script)
+        if (!deployed.ok) return deployed
+        val database = DatabaseBootstrap.ensure(context, HOME, BIN)
+        return if (database.ok) RootResult(0, deployed.output + "\n" + database.output) else database
     }
 
     fun status(): RootResult = root(

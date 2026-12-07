@@ -47,3 +47,8 @@
 ```
 
 首次启动部署运行文件时仅在 `config.dae` 不存在时安装示例配置；之后更新 App 不覆盖用户配置。保存配置前保留一份 `config.dae.bak`。二进制通过临时文件 + rename 原子替换。
+
+
+## 首次数据库初始化
+
+首次部署后，App 先让 boxctl 执行自身 schema migration，再将 `box.db`（含 WAL/SHM sidecar）复制到 App 私有目录，通过 Android SQLite 补齐缺失的 `runtime_profile.id=1` 与 `cnip_settings.id=1` 默认记录。仅在记录缺失时插入，不覆盖已有行；修改后的数据库先备份为 `box.db.profile-init.bak`，确认 Honk Core 未运行后再原子替换。状态刷新本身仍然只读。
