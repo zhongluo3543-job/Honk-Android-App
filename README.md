@@ -8,7 +8,7 @@
 
 ## Build
 
-GitHub Actions downloads the pinned upstream ARM64 runtime, verifies SHA-256, embeds both executables and the sanitized sample config into the APK, and builds the installable debug APK. No separate core APK or manual core installation is required.
+Run the workflow manually from GitHub Actions using **Run workflow**. The workflow downloads the pinned upstream ARM64 runtime, verifies SHA-256, embeds both executables and the sanitized sample config into the APK, and builds the installable debug APK. Pushes and commits do not trigger a build. No separate core APK or manual core installation is required.
 
 ## First launch
 
