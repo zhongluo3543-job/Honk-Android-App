@@ -44,6 +44,9 @@ grep -Fq '90-honk-only.sh' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'monitor status' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq ' boot' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq -- '--core honk --bin-path' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq -- "--bin-path '\$BIN/honk'" app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq -- "--bin-path /data/adb/honk-only/bin/honk" app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq -- "--bin-path '\$bin/honk'" app/src/main/java/com/honk/color/DatabaseBootstrap.kt
 grep -Fq 'private fun q(value: String)' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'DatabaseBootstrap.ensure(context, HOME, BIN)' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'private const val DATA_DIR = HOME + "/honk/data"' app/src/main/java/com/honk/color/RootRuntime.kt
