@@ -16,7 +16,8 @@
 |---|---|
 | `app/` | Compose Material 3 UI、配置/日志页面、Doona WebView、Root 命令入口 |
 | `app/src/main/java/com/honk/color/RootRuntime.kt` | Root 运行文件部署、开机入口、配置备份、状态/启停/日志；`bin/honk` 是指向 `bin/honk-core` 的兼容软链接，不包含第二份 Core |
-| `app/src/main/java/com/honk/color/DatabaseBootstrap.kt` | 安全初始化 boxctl profile、修复共享 schema 兼容字段、启用网络策略 |\n| `app/src/main/java/com/honk/color/service/HonkServiceController.kt` | Mutex 串行化 Root 操作，不创建额外守护进程 |
+| `app/src/main/java/com/honk/color/DatabaseBootstrap.kt` | 安全初始化 boxctl profile、修复共享 schema 兼容字段、启用网络策略 |
+| `app/src/main/java/com/honk/color/service/HonkServiceController.kt` | Mutex 串行化 Root 操作，不创建额外守护进程 |
 | `upstream/honk-android/` | 固定到 Honk Android v1.0.13 对应上游提交，包含 Honk Core、BoxProxy Rust 后端、boxctl、Doona 嵌入式资源与构建说明 |
 | `scripts/` | 本地构建前检查与工程完整性检查 |
 | `.github/workflows/` | 手动触发 APK 构建、校验 ARM64 ELF、校验 applicationId、上传 APK 和 SHA256 |
@@ -27,13 +28,14 @@
 服务启动/停止不是 App 自己 fork Core，而是调用随 APK 部署的同版本 `boxctl`。自动网络识别使用 `boxctl` 内置 monitor，不安装第二个守护二进制：
 
 - 状态：`boxctl --home ... --core honk --bin-path ... --config ... status`
-- 启动：`boxctl --home ... --core honk --bin-path ... --config ... up ebpf`
+- 直接启动：`boxctl --home ... --core honk --bin-path ... --config ... up ebpf`（仅用于不需要 Wi-Fi 自动策略接管的诊断场景）
+- App 手动启动：`boxctl --home ... --core honk --bin-path ... --config ... boot`（先按 Wi-Fi 策略决定是否启动，再确保内置 monitor 运行）
 - 停止：`boxctl --home ... --core honk --bin-path ... --config ... down`
 - 开机/自动策略：`boxctl --home ... --core honk --bin-path ... --config ... boot`
 
 `boxctl boot` 先按当前 Wi-Fi 状态应用策略，再启动内部 monitor worker。它通过 Route Netlink 监听网络变化，600ms 静默防抖（最多 2 秒），并在监听异常时重试；优先用 `cmd wifi status` 识别 Wi-Fi，备用 `getprop`、`ip`、`iw`、`iwconfig`，支持 `wlan` / `swlan`。当前策略为蜂窝数据代理：Wi-Fi 连接停止 Honk，Wi-Fi 断开后启动 Honk，不做 SSID/BSSID 匹配。App 安装 `/data/adb/service.d/90-honk-only.sh`，开机完成后执行 `boxctl boot`。
 
-这沿用 boxctl 已有的 PID 检查、旧进程清理、配置检查、启动存活探测和停止回收流程。App 层串行执行 Root 操作，防止连续点击并发触发服务生命周期。首页只保留手动启停；手动启动走 `boot` 并遵守网络策略，停止走 `down`，后续网络变化仍由 monitor 决定是否恢复服务。AsteriskBOX 的模块化 Root 生命周期、状态快照和操作串行化作为设计参考；没有复制其 Sing-box 数据面，也没有把其守护进程与 Honk 的 boxctl 生命周期叠加。
+这沿用 boxctl 已有的 PID 检查、旧进程清理、配置检查、启动存活探测和停止回收流程。App 层串行执行 Root 操作，防止连续点击并发触发服务生命周期。首页只保留手动启停；手动启动走 `boot` 并遵守网络策略，停止走 `down`。`up` 不用于首页按钮，因为它会直接启动 Core，可能在 Wi-Fi 已连接时破坏 Wi-Fi 直连策略。`global.data_dir` 在部署/保存配置后原子统一为 `/data/adb/honk-only/honk/data`，与 boxctl 传给 Honk 的 `-d` 参数一致。AsteriskBOX 的模块化 Root 生命周期、状态快照和操作串行化作为设计参考；没有复制其 Sing-box 数据面，也没有把其守护进程与 Honk 的 boxctl 生命周期叠加。
 
 ## 运行目录
 
