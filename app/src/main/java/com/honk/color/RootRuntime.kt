@@ -78,7 +78,7 @@ object RootRuntime {
 
     fun readLogs(): RootResult = root(
         "H=" + q(HOME) + "; for f in \"\$H/run/honk.log\" \"\$H/run/service.log\"; do " +
-            "if [ -f \"$f\" ]; then echo '===== ' \"$f\" ' ====='; tail -n 250 \"$f\"; fi; done"
+            "if [ -f \"\$f\" ]; then echo '===== ' \"\$f\" ' ====='; tail -n 250 \"\$f\"; fi; done"
     )
 
     private fun copyAsset(context: Context, assetName: String, target: File) {
