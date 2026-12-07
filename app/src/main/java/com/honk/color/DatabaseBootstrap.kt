@@ -120,16 +120,14 @@ object DatabaseBootstrap {
               echo 'Honk Core 正在运行，拒绝在线替换数据库；请先停止服务再重新打开应用'
               exit 1
             fi
-            if [ -e '$home/box.db.profile-init.bak' ]; then
-              echo '数据库初始化备份已存在，拒绝覆盖：box.db.profile-init.bak'
-              exit 1
+            if [ ! -e '$home/box.db.profile-init.bak' ]; then
+              cp -p '$home/box.db' '$home/box.db.profile-init.bak'
             fi
-            cp -p '$home/box.db' '$home/box.db.profile-init.bak'
             cp '${stage}' '$home/box.db.new'
             chmod 0600 '$home/box.db.new'
             mv -f '$home/box.db.new' '$home/box.db'
             rm -f '$home/box.db-wal' '$home/box.db-shm'
-            echo '已补齐 box.db 默认运行记录；原数据库已备份为 box.db.profile-init.bak'
+            echo '已修复 box.db 运行记录；原数据库备份保留为 box.db.profile-init.bak'
         """.trimIndent()
         val committed = root(commit)
         cleanup(staged)
