@@ -55,6 +55,8 @@ grep -Fq 'private fun q(value: String)' app/src/main/java/com/honk/color/RootRun
 grep -Fq 'DatabaseBootstrap.ensure(context, HOME, BIN)' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'private const val DATA_DIR = HOME + "/honk/data"' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq "normalizeDataDir()" app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'private fun stopLegacyCore()' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'legacy_core_stopped=yes' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq "ln -sfn honk-core '\$BIN/honk'" app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'Fake-IP IPv' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'runtime_profile' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
