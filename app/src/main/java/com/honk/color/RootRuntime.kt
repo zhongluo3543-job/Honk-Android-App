@@ -90,7 +90,7 @@ object RootRuntime {
         )
         return RootResult(
             monitor.code,
-            listOf(deployed.output, database.output, bootService.output, monitor.output)
+            listOf(deployed.output, dataDirMigration.output, database.output, bootService.output, monitor.output)
                 .filter { it.isNotBlank() }.joinToString("\n")
         )
     }
@@ -181,7 +181,11 @@ object RootRuntime {
                 """.trimIndent()
             )
             if (!saved.ok) return saved
-            normalizeDataDir()
+            val normalized = normalizeDataDir()
+            normalized.copy(
+                output = listOf(saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            )
         } catch (error: Exception) {
             RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
         }
