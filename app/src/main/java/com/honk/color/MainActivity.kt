@@ -38,6 +38,7 @@ private val Soft = Color(0xFFF1F4F9)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RootRuntime.attach(this)
         setContent { HonkApp() }
     }
 }
