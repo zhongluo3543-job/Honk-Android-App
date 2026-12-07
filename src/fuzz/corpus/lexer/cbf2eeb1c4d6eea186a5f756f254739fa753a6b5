@@ -1,9 +1,0 @@
-dns {
-routing {
-request {
-qtype('a,aaaa') -> reject
-}
-
-}
-
-}

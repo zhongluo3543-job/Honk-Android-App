@@ -1,8 +1,0 @@
-node {
-  wrapper {
-    a: 'socks5://127.0.0.1:1080'
-  }
-}
-routing {
-  fallback: direct
-}

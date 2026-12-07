@@ -1,3 +1,0 @@
-global {
-allow_insecure: f
-}

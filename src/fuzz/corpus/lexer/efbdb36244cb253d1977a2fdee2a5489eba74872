@@ -1,6 +1,0 @@
-subscription {
-    'https://example.org/sub'
-}
-routing {
-    fallback: direct
-}

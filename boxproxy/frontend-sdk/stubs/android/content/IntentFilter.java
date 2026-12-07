@@ -1,6 +1,0 @@
-package android.content;
-
-public class IntentFilter {
-    public IntentFilter(String action) {}
-    public void addAction(String action) {}
-}

@@ -1,9 +1,0 @@
-dns {
-routing {
-request {
-qname(a) -> asis // note
-}
-
-}
-
-}

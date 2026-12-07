@@ -1,3 +1,0 @@
-dns {
-    hosts_file: 'rules.txt'
-}

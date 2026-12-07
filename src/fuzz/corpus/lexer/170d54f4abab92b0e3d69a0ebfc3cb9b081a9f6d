@@ -1,3 +1,0 @@
-routing {
-pname(agent {} worker) -> direct
-}

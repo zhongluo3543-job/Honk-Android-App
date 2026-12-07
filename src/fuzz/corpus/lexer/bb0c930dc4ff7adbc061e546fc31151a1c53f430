@@ -1,2 +1,0 @@
-global { nfqueue_enable: invalid }
-ignored: "{}"

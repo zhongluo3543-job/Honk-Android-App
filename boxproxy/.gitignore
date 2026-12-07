@@ -1,8 +1,0 @@
-/build/
-/dist/
-/target/
-/upstream-apk/
-/build-android.cmd
-/build-android.ps1
-*.apk
-*.idsig

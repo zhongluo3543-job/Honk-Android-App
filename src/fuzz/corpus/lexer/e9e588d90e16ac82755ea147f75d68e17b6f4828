@@ -1,3 +1,0 @@
-global {
-lan_interface: 'eth0', 'eth1'
-}

@@ -1,3 +1,0 @@
-routing {
-dport(443) && !domian(x) -> direct
-}
