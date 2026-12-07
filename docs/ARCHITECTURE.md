@@ -3,7 +3,7 @@
 ## 目标与边界
 
 - Android applicationId 固定为 `com.honk.color`。
-- APK 只内置 Honk ARM64 `honk-core`、匹配版本的 `boxctl` 和示例 DAE 配置；不打包 Mihomo、Sing-box、Meow 或其他代理 Core。
+- APK 内置从个人 Fork 源码编译的 Honk ARM64 `honk-core`、匹配版本的 `boxctl`、`boxbpf` 和示例 DAE 配置；不打包 Mihomo、Sing-box、Meow 或其他代理 Core。
 - Core 工作目录固定为 `/data/adb/honk-only`，与旧的 Honk4Magisk 路径分开。
 - Doona 是 Honk Core 内嵌的 Native UI，通过 `http://127.0.0.1:9527/ui/` 访问，不再单独打包一套 Web 面板。
 - App 不提供 Wi-Fi 匹配、SSID/BSSID 匹配或共享网络控制界面。
@@ -18,10 +18,14 @@
 | `app/src/main/java/com/honk/color/RootRuntime.kt` | Root 运行文件部署、开机入口、配置备份、状态/启停/日志；`bin/honk` 是指向 `bin/honk-core` 的执行入口软链接，确保 boxctl 的 `/proc` 进程身份校验识别为 `honk`，不包含第二份 Core |
 | `app/src/main/java/com/honk/color/DatabaseBootstrap.kt` | 安全初始化 boxctl profile、修复共享 schema 兼容字段、启用网络策略 |
 | `app/src/main/java/com/honk/color/service/HonkServiceController.kt` | Mutex 串行化 Root 操作，不创建额外守护进程 |
-| `upstream/honk-android/` | 固定到 Honk Android v1.0.13 对应上游提交，包含 Honk Core、BoxProxy Rust 后端、boxctl、Doona 嵌入式资源与构建说明 |
-| `scripts/` | 本地构建前检查与工程完整性检查 |
+| `upstream/honk-android/` | 固定到个人 Fork 提交 `90a790a7c333708e168ac4e5c4b48628ee4f6317`，包含 Honk Core、BoxProxy Rust 后端、boxctl、boxbpf、Doona 嵌入式资源与源码编译脚本 |
+| `scripts/` | 编译 Fork 中的 Core/boxctl/boxbpf、暂存 APK assets、校验二进制与工程完整性 |
 | `.github/workflows/` | 手动触发 APK 构建、校验 ARM64 ELF、校验 applicationId、上传 APK 和 SHA256 |
 | `docs/` | 架构、构建、测试与发布说明 |
+
+## 源码编译与运行时绑定
+
+App 仓库通过 `upstream/honk-android` 子模块固定引用 `zhongluo3543/honk-android` 的 Fork 提交。手动构建时，`scripts/build-runtime.sh` 先运行 Fork 的 `build-boxctl.sh` 编译 boxctl/boxbpf，再运行 `build.sh` 编译 Honk Core 与嵌入式 Doona；`scripts/fetch-runtime.sh` 只负责把这次编译产物复制到 APK assets 并生成 SHA-256 清单，不再下载 Wcoom 的预编译 v1.0.13 二进制。RootRuntime 将三个可执行文件一并原子安装。
 
 ## 服务控制模型
 

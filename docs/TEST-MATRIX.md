@@ -2,17 +2,19 @@
 
 ## 构建时自动检查
 
-- [ ] Honk Core / boxctl / DAE 模板下载成功且 SHA-256 匹配
-- [ ] 两个 ELF 均为 ELF64 AArch64（必须匹配，不只是打印信息）
+- [ ] Honk Fork 子模块提交与固定 SHA 一致，remote 指向 `zhongluo3543/honk-android`
+- [ ] Fork 源码成功编译 Honk Core、boxctl 与 boxbpf
+- [ ] 三个 ELF 均为 ELF64 AArch64
+- [ ] APK 内置二进制与 DAE 模板 SHA-256 清单匹配
 - [ ] Gradle 使用固定 Java / Gradle / Android SDK 版本构建成功
 - [ ] APK applicationId 为 `com.honk.color`
-- [ ] APK 解包后的 Core、boxctl、DAE 模板哈希与发布资产一致
 - [ ] APK zipalign 与 apksigner 校验成功
 - [ ] SHA256SUMS 生成并与 APK 一同上传
 
 ## 真机验收（PLZ110 / Android 17 / KernelSU）
 
 - [ ] 首次打开时 KernelSU 授予 Root，运行文件部署到 `/data/adb/honk-only`
+- [ ] Honk Core、boxctl、boxbpf 均正确安装且具有执行权限
 - [ ] 已有 `config.dae` 不被覆盖；新安装生成示例配置
 - [ ] 修改配置保存后生成 `config.dae.bak`
 - [ ] 示例配置未替换时，启动按钮给出提示而不是启动空节点配置
