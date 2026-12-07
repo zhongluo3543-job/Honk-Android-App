@@ -27,7 +27,7 @@ Honk-Android-App/
 
 ## 构建
 
-工作流只允许手动触发：GitHub → Actions → **Build Honk Color APK** → **Run workflow**。Push 和普通提交不会触发构建。
+克隆源码时使用 `git clone --recurse-submodules`（或在已有仓库执行 `git submodule update --init --recursive`）。工作流只允许手动触发：GitHub → Actions → **Build Honk Color APK** → **Run workflow**。Push 和普通提交不会触发构建。
 
 工作流下载 Honk Android `v1.0.13` 的 Core、boxctl 和配置模板，逐一校验 SHA-256 与 ARM64 ELF，再构建并检查 APK 包名及内置资源。APK Artifact 名称为 `Honk-Color-1.0.0-arm64-debug`。
 

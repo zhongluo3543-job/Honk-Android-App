@@ -2,6 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+git submodule update --init --recursive
 mkdir -p app/src/main/assets/runtime
 curl -fL --retry 3 --retry-delay 2 \
   https://github.com/Wcoom/honk-android/releases/download/v1.0.13/honk-android-arm64 \

@@ -2,7 +2,7 @@
 
 ## GitHub Actions（唯一自动化入口）
 
-工作流仅配置 `workflow_dispatch`，不会因 push、提交或修改 YAML 自动构建。
+本地构建前执行 `git submodule update --init --recursive`，再运行 `bash scripts/build-local.sh`。\n\n工作流仅配置 `workflow_dispatch`，不会因 push、提交或修改 YAML 自动构建。
 
 1. 打开仓库 **Actions**。
 2. 选择 **Build Honk Color APK**。

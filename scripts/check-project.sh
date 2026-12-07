@@ -3,6 +3,11 @@ set -euo pipefail
 test -f app/src/main/AndroidManifest.xml
 test -f app/src/main/java/com/honk/color/MainActivity.kt
 test -f app/src/main/java/com/honk/color/RootRuntime.kt
+test -f app/src/main/java/com/honk/color/service/HonkServiceController.kt
+test -f docs/ARCHITECTURE.md
+test -f docs/BUILD.md
+test -f docs/TEST-MATRIX.md
+test -f upstream/honk-android/skill/honk-android/SKILL.md
 test -f .github/workflows/android.yml
 test -f .gitmodules
 grep -q 'workflow_dispatch:' .github/workflows/android.yml
