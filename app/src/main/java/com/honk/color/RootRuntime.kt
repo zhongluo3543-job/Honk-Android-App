@@ -242,7 +242,307 @@ object RootRuntime {
                 set -eu
                 test -x '$CORE' || { echo 'honk-core 尚未安装'; exit 1; }
                 mkdir -p '$HOME/run'
-                candidate='${'$'}HOME/run/config-check-${'$'}${'$'}.dae'
+                candidate="${'
+                cp ${q(staged.absolutePath)} "${'$'}candidate"
+                chmod 0600 "${'$'}candidate"
+                set +e
+                HONK_RUN_DIR='$HOME/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '$HOME/honk' -f "${'$'}candidate"
+                code=${'$'}?
+                rm -f "${'$'}candidate"
+                exit "${'$'}code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }
+    fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
+        val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
+        return DatabaseBootstrap.readWifiSettings(context, HOME)
+    }
+
+    fun saveWifiSettings(settings: WifiServiceSettings): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
+        if (!saved.ok) return saved
+        val monitor = root("$BOXCTL --home $HOME monitor restart")
+        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\\n"))
+    }
+
+    fun readLogs(): RootResult = root(
+        """
+        found=0
+        for f in '$HOME'/run/*.log '$HOME'/*.log; do
+          [ -f "${'$'}f" ] || continue
+          found=1
+          echo "===== ${'$'}f ====="
+          tail -n 250 "${'$'}f"
+        done
+        if [ "${'$'}found" -eq 0 ]; then echo '暂未找到运行日志'; fi
+        """.trimIndent()
+    )
+
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}HOME/run/config-check-${'
+                cp ${q(staged.absolutePath)} "${'$'}candidate"
+                chmod 0600 "${'$'}candidate"
+                set +e
+                HONK_RUN_DIR='$HOME/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '$HOME/honk' -f "${'$'}candidate"
+                code=${'$'}?
+                rm -f "${'$'}candidate"
+                exit "${'$'}code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }
+    fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
+        val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
+        return DatabaseBootstrap.readWifiSettings(context, HOME)
+    }
+
+    fun saveWifiSettings(settings: WifiServiceSettings): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
+        if (!saved.ok) return saved
+        val monitor = root("$BOXCTL --home $HOME monitor restart")
+        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\\n"))
+    }
+
+    fun readLogs(): RootResult = root(
+        """
+        found=0
+        for f in '$HOME'/run/*.log '$HOME'/*.log; do
+          [ -f "${'$'}f" ] || continue
+          found=1
+          echo "===== ${'$'}f ====="
+          tail -n 250 "${'$'}f"
+        done
+        if [ "${'$'}found" -eq 0 ]; then echo '暂未找到运行日志'; fi
+        """.trimIndent()
+    )
+
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}${'
+                cp ${q(staged.absolutePath)} "${'$'}candidate"
+                chmod 0600 "${'$'}candidate"
+                set +e
+                HONK_RUN_DIR='$HOME/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '$HOME/honk' -f "${'$'}candidate"
+                code=${'$'}?
+                rm -f "${'$'}candidate"
+                exit "${'$'}code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }
+    fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
+        val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
+        return DatabaseBootstrap.readWifiSettings(context, HOME)
+    }
+
+    fun saveWifiSettings(settings: WifiServiceSettings): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
+        if (!saved.ok) return saved
+        val monitor = root("$BOXCTL --home $HOME monitor restart")
+        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\\n"))
+    }
+
+    fun readLogs(): RootResult = root(
+        """
+        found=0
+        for f in '$HOME'/run/*.log '$HOME'/*.log; do
+          [ -f "${'$'}f" ] || continue
+          found=1
+          echo "===== ${'$'}f ====="
+          tail -n 250 "${'$'}f"
+        done
+        if [ "${'$'}found" -eq 0 ]; then echo '暂未找到运行日志'; fi
+        """.trimIndent()
+    )
+
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}.dae"
                 cp ${q(staged.absolutePath)} "${'$'}candidate"
                 chmod 0600 "${'$'}candidate"
                 set +e
