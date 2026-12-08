@@ -12,11 +12,11 @@
 
 ## 编译链
 
-- Honk 源码子模块：`zhongluo3543/honk-android`，固定提交 `fc057ba233b851e7c479d9fa4b9684fa40ee09bc`。
+- Honk 源码子模块：`zhongluo3543/honk-android`，固定提交 `41baad2d685761d9c9cfbff1c14e162718f13e61`。
 - Honk Core：Rust 1.100.0 + `aarch64-unknown-linux-musl`，由 Fork 根目录 `build.sh` 编译。
 - boxctl / boxbpf：Rust 1.99.1 + `aarch64-unknown-linux-musl`，由 Fork 根目录 `build-boxctl.sh` 编译。
 - 交叉编译器：Fork 自带 `toolchain/` 包装器，使用 Zig 0.16.0 与 llvm-ar-18。
-- eBPF 构建：nightly Rust source 与 bpf-linker。
+- eBPF 构建：nightly Rust source、llvm-tools 与 bpf-linker；eBPF 对象缓存按源码、依赖 manifest、独立 Cargo.lock 和 BPF linker 配置内容指纹失效。
 - Doona：Node.js 22 + pnpm，构建后由 Core 以内嵌 Native UI 方式提供。
 - Android：Java 17、Gradle 8.13、SDK Platform 36 / Build Tools 36.0.0。
 
