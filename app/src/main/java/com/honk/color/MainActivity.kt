@@ -1,6 +1,11 @@
 package com.honk.color
 
 import android.os.Bundle
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -54,7 +59,55 @@ private fun HonkApp() {
     var logs by remember { mutableStateOf("日志尚未读取") }
     var wifiSettings by remember { mutableStateOf(WifiServiceSettings()) }
     var wifiSaving by remember { mutableStateOf(false) }
+    var validation by remember { mutableStateOf("尚未校检") }
+    var validating by remember { mutableStateOf(false) }
+    var configDirty by remember { mutableStateOf(false) }
+    var trafficConfig by remember { mutableStateOf("") }
+    var trafficSamples by remember { mutableStateOf<List<TrafficPoint>>(emptyList()) }
+    var trafficStatus by remember { mutableStateOf("等待核心启动") }
+    var uploadRate by remember { mutableStateOf(0L) }
+    var downloadRate by remember { mutableStateOf(0L) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    val importConfigLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val imported = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: error("无法读取所选文件")
+                    }
+                    config = imported
+                    configDirty = true
+                    validation = "已导入配置，尚未校检"
+                    message = "配置已导入编辑区；校检通过后再保存"
+                } catch (error: Exception) {
+                    message = "导入失败：" + (error.message ?: "unknown")
+                }
+            }
+        }
+    }
+
+    val exportConfigLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(config.toByteArray(Charsets.UTF_8)) }
+                            ?: error("无法写入目标文件")
+                    }
+                    message = "配置已导出"
+                } catch (error: Exception) {
+                    message = "导出失败：" + (error.message ?: "unknown")
+                }
+            }
+        }
+    }
 
     fun refreshStatus() {
         scope.launch {
@@ -74,10 +127,30 @@ private fun HonkApp() {
         }
         status = result
         config = withContext(Dispatchers.IO) { HonkServiceController.readConfig().output }
+        trafficConfig = config
+        configDirty = false
         val wifi = withContext(Dispatchers.IO) { HonkServiceController.readWifiSettings() }
         wifiSettings = wifi.second
         if (!wifi.first.ok) message = wifi.first.output
         busy = false
+    }
+
+    LaunchedEffect(trafficConfig) {
+        if (trafficConfig.isNotBlank()) {
+            TrafficMonitor.stream(trafficConfig).collect { update ->
+                val point = update.point
+                if (point != null) {
+                    uploadRate = point.uploadBytesPerSecond
+                    downloadRate = point.downloadBytesPerSecond
+                    trafficSamples = (trafficSamples + point).takeLast(60)
+                    trafficStatus = "实时监控"
+                } else if (!update.error.isNullOrBlank()) {
+                    trafficStatus = update.error
+                    uploadRate = 0L
+                    downloadRate = 0L
+                }
+            }
+        }
     }
 
     MaterialTheme(
@@ -107,6 +180,10 @@ private fun HonkApp() {
                     status,
                     message,
                     busy,
+                    trafficSamples = trafficSamples,
+                    trafficStatus = trafficStatus,
+                    uploadRate = uploadRate,
+                    downloadRate = downloadRate,
                     onRefresh = { refreshStatus() },
                     onStart = {
                         scope.launch {
@@ -143,13 +220,33 @@ private fun HonkApp() {
                 )
                 2 -> ConfigPage(
                     Modifier.padding(padding),
-                    config,
-                    onConfigChange = { config = it },
+                    config = config,
+                    validation = validation,
+                    validating = validating,
+                    dirty = configDirty,
+                    onConfigChange = { config = it; configDirty = true },
+                    onImport = { importConfigLauncher.launch(arrayOf("*/*")) },
+                    onExport = { exportConfigLauncher.launch("config.dae") },
                     onLoad = {
                         scope.launch {
                             busy = true
-                            config = withContext(Dispatchers.IO) { HonkServiceController.readConfig().output }
+                            val loaded = withContext(Dispatchers.IO) { HonkServiceController.readConfig() }
+                            if (loaded.ok) {
+                                config = loaded.output
+                                trafficConfig = loaded.output
+                                configDirty = false
+                                validation = "已重新读取"
+                            } else message = loaded.output
                             busy = false
+                        }
+                    },
+                    onValidate = {
+                        scope.launch {
+                            validating = true
+                            val result = withContext(Dispatchers.IO) { HonkServiceController.validateConfig(config) }
+                            validation = if (result.ok) "校检通过" else "校检失败"
+                            message = result.output
+                            validating = false
                         }
                     },
                     onSave = {
@@ -157,6 +254,13 @@ private fun HonkApp() {
                             busy = true
                             val result = withContext(Dispatchers.IO) { HonkServiceController.saveConfig(config) }
                             message = result.output
+                            if (result.ok) {
+                                configDirty = false
+                                trafficConfig = config
+                                validation = "校检通过 · 已保存"
+                            } else {
+                                validation = "校检失败，未保存"
+                            }
                             busy = false
                         }
                     }
