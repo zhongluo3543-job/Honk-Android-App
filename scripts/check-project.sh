@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-EXPECTED_UPSTREAM="fc057ba233b851e7c479d9fa4b9684fa40ee09bc"
+EXPECTED_UPSTREAM="41baad2d685761d9c9cfbff1c14e162718f13e61"
 for path in \
   app/src/main/AndroidManifest.xml \
   app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml \
@@ -12,6 +12,7 @@ for path in \
   app/src/main/res/drawable/ic_launcher_background.xml \
   app/src/main/java/com/honk/color/MainActivity.kt \
   app/src/main/java/com/honk/color/RootRuntime.kt \
+  app/src/main/java/com/honk/color/TrafficMonitor.kt \
   app/src/main/java/com/honk/color/DatabaseBootstrap.kt \
   app/src/main/java/com/honk/color/service/HonkServiceController.kt \
   docs/ARCHITECTURE.md docs/BUILD.md docs/TEST-MATRIX.md \
@@ -66,6 +67,11 @@ grep -Fq 'box.db.profile-init.bak' app/src/main/java/com/honk/color/DatabaseBoot
 grep -Fq ' down' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'settings.javaScriptEnabled = true' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'http://127.0.0.1:9527/ui/' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq 'validateConfig(content: String)' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'importConfigLauncher' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq '校检并保存' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq 'TrafficMonitor.stream(trafficConfig)' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq 'external_controller' app/src/main/java/com/honk/color/TrafficMonitor.kt
 
 grep -Fq 'Wi-Fi 自动服务控制' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'SSID / BSSID 网络匹配' app/src/main/java/com/honk/color/MainActivity.kt
