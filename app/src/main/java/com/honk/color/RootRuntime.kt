@@ -309,7 +309,7 @@ object RootRuntime {
         val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
         if (!saved.ok) return saved
         val monitor = root("$BOXCTL --home $HOME monitor restart")
-        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\\n"))
+        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\n"))
     }
 
     fun readLogs(): RootResult = root(
