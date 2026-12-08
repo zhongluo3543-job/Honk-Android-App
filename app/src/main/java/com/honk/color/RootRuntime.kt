@@ -208,20 +208,28 @@ object RootRuntime {
         return result.copy(output = cleanOutput)
     }
 
-    fun start(): RootResult = root(
-        """
-        test -x '$BIN/boxctl' || { echo 'boxctl 未安装，请重新打开应用部署运行文件'; exit 1; }
-        test -x '$BIN/honk-core' || { echo 'honk-core 未安装'; exit 1; }
-        test -x '$BIN/boxbpf' || { echo 'boxbpf 未安装，请重新打开应用部署运行文件'; exit 1; }
-        test -s '$HOME/config.dae' || { echo '缺少 config.dae'; exit 1; }
-        if awk '!/^[[:space:]]*#/ { sub(/[[:space:]]+#.*/, ""); print }' '$HOME/config.dae' | grep -Eiq 'your-password|your-subscription-url|00000000-0000-0000-0000-000000000000|@(hk|tw|sg|jp|us|cdn)[.]example[.]com'; then
-          echo '当前仍是示例配置，请先在配置页替换示例节点或订阅信息'
-          exit 2
-        fi
-        '$BIN/boxctl' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$HOME/config.dae' boot
-        """.trimIndent()
-    )
-
+    fun start(): RootResult {
+        val controlEnabled = appContext?.let { DatabaseBootstrap.readWifiSettings(it, HOME).second.enabled } ?: false
+        val startCommand = if (controlEnabled) {
+            "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' up ebpf && " +
+                "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' monitor"
+        } else {
+            "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' boot"
+        }
+        return root(
+            """
+            test -x '$BIN/boxctl' || { echo 'boxctl 未安装，请重新打开应用部署运行文件'; exit 1; }
+            test -x '$BIN/honk-core' || { echo 'honk-core 未安装'; exit 1; }
+            test -x '$BIN/boxbpf' || { echo 'boxbpf 未安装，请重新打开应用部署运行文件'; exit 1; }
+            test -s '$HOME/config.dae' || { echo '缺少 config.dae'; exit 1; }
+            if awk '!/^[[:space:]]*#/ { sub(/[[:space:]]+#.*/, ""); print }' '$HOME/config.dae' | grep -Eiq 'your-password|your-subscription-url|00000000-0000-0000-0000-000000000000|@(hk|tw|sg|jp|us|cdn)[.]example[.]com'; then
+              echo '当前仍是示例配置，请先在配置页替换示例节点或订阅信息'
+              exit 2
+            fi
+            $startCommand
+            """.trimIndent()
+        )
+    }
     fun stop(): RootResult = root(
         "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG down"
     )
