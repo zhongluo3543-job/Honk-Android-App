@@ -222,11 +222,52 @@ object RootRuntime {
         "if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi"
     )
 
+    private fun normalizeConfigContent(content: String): String? {
+        val dataDir = Regex("(?m)^([\\t ]*data_dir[\\t ]*:[\\t ]*).*$")
+        if (!dataDir.containsMatchIn(content)) return null
+        return dataDir.replaceFirst(content) { match ->
+            match.groupValues[1] + "'$DATA_DIR'"
+        }
+    }
+
+    fun validateConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalized = normalizeConfigContent(content)
+            ?: return RootResult(1, "配置校检失败：未找到 global.data_dir，请补充 data_dir 配置")
+        val staged = File(context.cacheDir, "honk-config-check.dae")
+        return try {
+            staged.writeText(normalized)
+            root(
+                """
+                set -eu
+                test -x '$CORE' || { echo 'honk-core 尚未安装'; exit 1; }
+                mkdir -p '$HOME/run'
+                candidate='$HOME/run/config-check-${'__KOTLIN_DOLLAR__.dae'
+                cp ${q(staged.absolutePath)} "__KOTLIN_DOLLAR__candidate"
+                chmod 0600 "__KOTLIN_DOLLAR__candidate"
+                set +e
+                HONK_RUN_DIR='$HOME/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '$HOME/honk' -f "__KOTLIN_DOLLAR__candidate"
+                code=__KOTLIN_DOLLAR__?
+                rm -f "__KOTLIN_DOLLAR__candidate"
+                exit "__KOTLIN_DOLLAR__code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
     fun saveConfig(content: String): RootResult {
         val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\\n" + validation.output)
+        }
         val staged = File(context.filesDir, "config.dae")
         return try {
-            staged.writeText(content)
+            staged.writeText(normalizedContent)
             val saved = root(
                 """
                 set -eu
@@ -239,9 +280,353 @@ object RootRuntime {
             )
             if (!saved.ok) return saved
             val normalized = normalizeDataDir()
-            normalized.copy(
-                output = listOf(saved.output, normalized.output)
-                    .filter { it.isNotBlank() }.joinToString("\n")
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }}${'.dae'
+                cp ${q(staged.absolutePath)} "__KOTLIN_DOLLAR__candidate"
+                chmod 0600 "__KOTLIN_DOLLAR__candidate"
+                set +e
+                HONK_RUN_DIR='$HOME/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '$HOME/honk' -f "__KOTLIN_DOLLAR__candidate"
+                code=__KOTLIN_DOLLAR__?
+                rm -f "__KOTLIN_DOLLAR__candidate"
+                exit "__KOTLIN_DOLLAR__code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }}.dae'
+                cp ${q(staged.absolutePath)} "${'candidate"
+                chmod 0600 "__KOTLIN_DOLLAR__candidate"
+                set +e
+                HONK_RUN_DIR='$HOME/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '$HOME/honk' -f "__KOTLIN_DOLLAR__candidate"
+                code=__KOTLIN_DOLLAR__?
+                rm -f "__KOTLIN_DOLLAR__candidate"
+                exit "__KOTLIN_DOLLAR__code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }}candidate"
+                chmod 0600 "${'candidate"
+                set +e
+                HONK_RUN_DIR='$HOME/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '$HOME/honk' -f "__KOTLIN_DOLLAR__candidate"
+                code=__KOTLIN_DOLLAR__?
+                rm -f "__KOTLIN_DOLLAR__candidate"
+                exit "__KOTLIN_DOLLAR__code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }}candidate"
+                set +e
+                HONK_RUN_DIR='$HOME/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '$HOME/honk' -f "${'candidate"
+                code=__KOTLIN_DOLLAR__?
+                rm -f "__KOTLIN_DOLLAR__candidate"
+                exit "__KOTLIN_DOLLAR__code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }}candidate"
+                code=${'?
+                rm -f "__KOTLIN_DOLLAR__candidate"
+                exit "__KOTLIN_DOLLAR__code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }}?
+                rm -f "${'candidate"
+                exit "__KOTLIN_DOLLAR__code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }}candidate"
+                exit "${'code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }}code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '配置已保存，旧配置备份为 config.dae.bak'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            RootResult(
+                normalized.code,
+                listOf("配置校检通过", saved.output, normalized.output)
+                    .filter { it.isNotBlank() }.joinToString("\\n")
             )
         } catch (error: Exception) {
             RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
