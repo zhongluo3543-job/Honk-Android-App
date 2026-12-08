@@ -37,7 +37,7 @@ App 仓库通过 `upstream/honk-android` 子模块固定引用 `zhongluo3543/hon
 - 停止：`boxctl --home ... --core honk --bin-path ... --config ... down`
 - 开机/自动策略：`boxctl --home ... --core honk --bin-path ... --config ... boot`
 
-`boxctl boot` 先按当前 Wi-Fi 状态应用策略，再启动内部 monitor worker。它通过 Route Netlink 监听网络变化，600ms 静默防抖（最多 2 秒），并在监听异常时重试；优先用 `cmd wifi status` 识别 Wi-Fi，备用 `getprop`、`ip`、`iw`、`iwconfig`，支持 `wlan` / `swlan`。当前策略由用户在“服务”页配置；连接和断开事件分别支持启动、停止、不操作，并支持 SSID/BSSID 白名单或黑名单。App 安装 `/data/adb/service.d/90-honk-only.sh`，开机完成后执行 `boxctl boot`。
+`boxctl boot` 先按当前 Wi-Fi 状态应用策略，再启动内部 monitor worker。它通过 Route Netlink 监听网络变化，600ms 静默防抖（最多 2 秒），并每秒轮询一次作为 Android 厂商网络事件缺失时的兜底；监听异常时重试；优先用 `cmd wifi status` 识别 Wi-Fi，备用 `getprop`、`ip`、`iw`、`iwconfig`，支持 `wlan` / `swlan`。当前策略由用户在“服务”页配置；连接和断开事件分别支持启动、停止、不操作，并支持 SSID/BSSID 白名单或黑名单。App 安装 `/data/adb/service.d/90-honk-only.sh`，开机完成后执行 `boxctl boot`。
 
 这沿用 boxctl 已有的 PID 检查、旧进程清理、配置检查、启动存活探测和停止回收流程。App 层串行执行 Root 操作，防止连续点击并发触发服务生命周期。首页只保留手动启停；手动启动走 `boot` 并遵守网络策略，停止走 `down`。`up` 不用于首页按钮，因为它会直接启动 Core，可能在 Wi-Fi 已连接时破坏 Wi-Fi 直连策略。`global.data_dir` 在部署/保存配置后原子统一为 `/data/adb/honk-only/honk/data`，与 boxctl 在 `service/command.rs` 中实际传给 Honk 的 `-d` 参数一致。AsteriskBOX 的模块化 Root 生命周期、状态快照和操作串行化作为设计参考；没有复制其 Sing-box 数据面，也没有把其守护进程与 Honk 的 boxctl 生命周期叠加。
 
