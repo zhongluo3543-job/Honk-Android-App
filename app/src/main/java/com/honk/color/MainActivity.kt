@@ -503,7 +503,7 @@ private fun ServicePage(
         }
 
         Text("Wi-Fi 触发规则", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-        Text("每组规则独立生效。SSID 与 BSSID 同时填写时必须同时匹配；留空表示匹配任意网络。", color = Muted, fontSize = 11.sp)
+        Text("每组规则独立生效。SSID 与 BSSID 同时填写时必须同时匹配；单项留空表示不限制该项，两项都留空表示匹配任意网络。", color = Muted, fontSize = 11.sp)
 
         WifiTriggerRuleEditor(
             title = "匹配的 Wi-Fi 连接时启动",
@@ -559,7 +559,7 @@ private fun WifiTriggerRuleEditor(
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("SSID 列表") },
                 placeholder = { Text("test, Home Wi-Fi") },
-                supportingText = { Text("多个值用英文逗号分隔；留空表示匹配任意网络。") },
+                supportingText = { Text("多个值用英文逗号分隔；留空表示不限制 SSID。") },
                 minLines = 1,
                 maxLines = 3,
                 textStyle = MaterialTheme.typography.bodySmall
