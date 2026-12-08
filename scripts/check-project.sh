@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-EXPECTED_UPSTREAM="41baad2d685761d9c9cfbff1c14e162718f13e61"
+EXPECTED_UPSTREAM="a257807f1d7020fdb5077f0a5b14469767b3bc38"
 for path in \
   app/src/main/AndroidManifest.xml \
   app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml \
@@ -80,9 +80,15 @@ grep -Fq '校检并保存' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'TrafficMonitor.stream(trafficConfig)' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'external_controller' app/src/main/java/com/honk/color/TrafficMonitor.kt
 
-grep -Fq 'Wi-Fi 自动服务控制' app/src/main/java/com/honk/color/MainActivity.kt
-grep -Fq 'SSID / BSSID 网络匹配' app/src/main/java/com/honk/color/MainActivity.kt
-grep -Fq 'WifiServiceSettings' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq 'Wi-Fi 触发规则' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq '匹配的 Wi-Fi 连接时启动' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq '匹配的 Wi-Fi 连接时停止' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq '匹配的 Wi-Fi 断开时启动' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq '匹配的 Wi-Fi 断开时停止' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq 'WifiTriggerRuleSettings' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq 'wifi_rule_' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq 'wifi_trigger_rules' upstream/honk-android/boxproxy/boxctl/src/config.rs
+grep -Fq 'Stop always wins' upstream/honk-android/boxproxy/boxctl/src/monitor/policy.rs
 grep -Fq 'monitor restart' app/src/main/java/com/honk/color/RootRuntime.kt
 if grep -R -n --exclude=check-project.sh 'honk-wifid' app/src/main/java .github/workflows scripts; then
   echo "Legacy honk-wifid binary reference found in the active app/build pipeline" >&2
