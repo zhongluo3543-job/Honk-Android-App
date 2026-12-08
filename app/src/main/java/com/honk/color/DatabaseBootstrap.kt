@@ -164,7 +164,7 @@ object DatabaseBootstrap {
                     "SELECT 1 FROM network_match_conditions WHERE lower(type) LIKE 'wifi_rule_%' LIMIT 1", null
                 ).use { it.moveToFirst() }
                 val settings = if (!hasRules) {
-                    WifiServiceSettings(enabled = enabled)
+                    readLegacyWifiSettings(db, table, enabled)
                 } else {
                     WifiServiceSettings(
                         enabled = enabled,
@@ -244,6 +244,29 @@ object DatabaseBootstrap {
             cleanup(staged)
             RootResult(1, "保存 Wi-Fi 设置失败：" + (e.message ?: "unknown"))
         }
+    }
+
+    private fun readLegacyWifiSettings(
+        db: SQLiteDatabase,
+        table: String,
+        enabled: Boolean
+    ): WifiServiceSettings {
+        val legacy = db.rawQuery(
+            "SELECT use_on_wifi_connect, use_on_wifi_disconnect, enable_ssid_matching FROM $table WHERE id=1",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) Triple(0, 1, false)
+            else Triple(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2) != 0)
+        }
+        val ssids = if (legacy.third) readPreferredList(db, "network_match_ssids", "wifi_match_ssids") else ""
+        val bssids = if (legacy.third) readPreferredList(db, "network_match_bssids", "wifi_match_bssids") else ""
+        return WifiServiceSettings(
+            enabled = enabled,
+            connectStart = WifiTriggerRuleSettings(legacy.first == 1, ssids, bssids),
+            connectStop = WifiTriggerRuleSettings(legacy.first == 0, ssids, bssids),
+            disconnectStart = WifiTriggerRuleSettings(legacy.second == 1, ssids, bssids),
+            disconnectStop = WifiTriggerRuleSettings(legacy.second == 0, ssids, bssids)
+        )
     }
 
     private fun readTriggerRule(db: SQLiteDatabase, name: String): WifiTriggerRuleSettings {
