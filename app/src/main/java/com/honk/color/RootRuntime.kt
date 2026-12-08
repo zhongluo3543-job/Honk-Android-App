@@ -326,8 +326,15 @@ object RootRuntime {
             """
             found=0
             for f in $paths; do
-              [ -f "${'
-
+              [ -f "${'$'}f" ] || continue
+              found=1
+              echo "===== ${'$'}f ====="
+              tail -n 300 "${'$'}f"
+            done
+            if [ "${'$'}found" -eq 0 ]; then echo '所选日志暂不可用'; fi
+            """.trimIndent()
+        )
+    }
     private fun copyAsset(context: Context, assetName: String, target: File) {
         val temporary = File(target.parentFile, target.name + ".new")
         context.assets.open(assetName).use { input ->
