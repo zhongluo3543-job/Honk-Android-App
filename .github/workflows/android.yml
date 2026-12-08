@@ -39,7 +39,7 @@ jobs:
       - name: Install nightly Rust source and bpf-linker
         run: |
           set -euo pipefail
-          rustup toolchain install nightly-2026-10-20 --profile minimal --component rust-src
+          rustup toolchain install nightly-2026-10-20 --profile minimal --component rust-src --component llvm-tools
           cargo +1.100.0 install cargo-binstall --locked
           cargo +1.100.0 binstall bpf-linker --no-confirm --locked
           bpf-linker --version
