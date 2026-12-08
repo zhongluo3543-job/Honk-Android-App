@@ -255,7 +255,10 @@ object RootRuntime {
 
     fun saveWifiSettings(settings: WifiServiceSettings): RootResult {
         val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
-        return DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
+        val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
+        if (!saved.ok) return saved
+        val monitor = root("$BOXCTL --home $HOME monitor restart")
+        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\\n"))
     }
 
     fun readLogs(): RootResult = root(
