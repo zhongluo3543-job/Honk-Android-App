@@ -288,10 +288,15 @@ private fun HomePage(
     status: String,
     message: String,
     busy: Boolean,
+    trafficSamples: List<TrafficPoint>,
+    trafficStatus: String,
+    uploadRate: Long,
+    downloadRate: Long,
     onRefresh: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit
 ) {
+    var detailsVisible by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -307,22 +312,27 @@ private fun HomePage(
             }
         }
         Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(shape = CircleShape, color = Soft) {
                         Icon(Icons.Rounded.Memory, null, tint = Blue, modifier = Modifier.padding(10.dp).size(22.dp))
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("核心运行状态", fontWeight = FontWeight.SemiBold, color = Ink)
-                        Text(if (busy) "正在执行…" else "由 Root / boxctl 实时检查", color = Muted, fontSize = 12.sp)
+                        Text("核心状态", fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text(if (busy) "正在执行…" else compactStatus(status), color = Muted, fontSize = 12.sp, maxLines = 1)
+                    }
+                    IconButton(onClick = { detailsVisible = !detailsVisible }) {
+                        Icon(if (detailsVisible) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (detailsVisible) "收起状态" else "展开状态")
                     }
                     IconButton(onClick = onRefresh, enabled = !busy) { Icon(Icons.Rounded.Refresh, "刷新") }
                 }
-                Text(status.ifBlank { "尚无状态信息" }, color = Ink, fontSize = 12.sp, lineHeight = 18.sp)
-                if (message.isNotBlank()) {
+                if (detailsVisible) {
                     HorizontalDivider(color = Soft)
-                    Text(message, color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                    Text(compactStatus(status), color = Ink, fontSize = 13.sp)
+                    if (message.isNotBlank()) {
+                        Text(message.lineSequence().firstOrNull { it.isNotBlank() }?.take(120).orEmpty(), color = Muted, fontSize = 11.sp)
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
@@ -349,25 +359,81 @@ private fun HomePage(
             }
         }
         Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("流量趋势", fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
-                    Text("等待核心遥测", color = Muted, fontSize = 11.sp)
+                    Text("实时流量", fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
+                    Text(trafficStatus, color = Muted, fontSize = 11.sp, maxLines = 1)
                 }
-                Text("实时速率将在核心接入后显示", color = Muted, fontSize = 12.sp)
-                SmoothLine(Modifier.fillMaxWidth().height(76.dp))
+                TrafficChart(Modifier.fillMaxWidth().height(104.dp), trafficSamples)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("上行  —", color = Muted, fontSize = 12.sp)
-                    Text("下行  —", color = Muted, fontSize = 12.sp)
+                    Text("↑ ${formatRate(uploadRate)}", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("↓ ${formatRate(downloadRate)}", color = Color(0xFF159B72), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
+                Text("数据来自 Honk 本机 Clash API · 约 1 秒刷新", color = Muted, fontSize = 10.sp)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             InfoTile("核心", "ARM64 内置", Icons.Rounded.Memory, Modifier.weight(1f))
             InfoTile("管理面板", "Doona 内置", Icons.Rounded.Dashboard, Modifier.weight(1f))
         }
-        Text("运行目录  /data/adb/honk-only", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+private fun compactStatus(raw: String): String {
+    if (raw.isBlank()) return "尚未获取状态"
+    val line = raw.lineSequence().firstOrNull {
+        it.contains("Status:", ignoreCase = true) || it.contains("core", ignoreCase = true)
+    }.orEmpty()
+    val stopped = raw.contains("not running", ignoreCase = true) ||
+        raw.contains("stopped", ignoreCase = true) ||
+        raw.contains("未运行") || raw.contains("已停止")
+    val running = line.contains("Status: core", ignoreCase = true) ||
+        raw.contains("RUNNING", ignoreCase = true) || raw.contains("运行中")
+    val label = when {
+        stopped -> "已停止"
+        running -> "运行中"
+        raw.contains("Error:", ignoreCase = true) || raw.contains("错误") -> "需要检查"
+        else -> "状态已读取"
+    }
+    val mode = Regex("""(?i)\bmode\s+([a-z0-9_-]+)""").find(line)?.groupValues?.get(1)?.uppercase()
+    val wan = Regex("""(?i)\bwan(?:_interface)?\s*[:= ]\s*([a-z0-9_.-]+)""").find(raw)?.groupValues?.get(1)
+    return listOfNotNull(label, mode, wan).joinToString(" · ")
+}
+
+private fun formatRate(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB/s", bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> String.format(java.util.Locale.US, "%.1f KB/s", bytes / 1024.0)
+    else -> "$bytes B/s"
+}
+
+@Composable
+private fun TrafficChart(modifier: Modifier, samples: List<TrafficPoint>) {
+    Canvas(modifier) {
+        val maxValue = samples.maxOfOrNull { maxOf(it.uploadBytesPerSecond, it.downloadBytesPerSecond) }
+            ?.coerceAtLeast(1L)?.toFloat() ?: 1f
+        val left = 2.dp.toPx()
+        val right = size.width - 2.dp.toPx()
+        val top = 6.dp.toPx()
+        val bottom = size.height - 6.dp.toPx()
+        for (index in 0..2) {
+            val y = top + (bottom - top) * index / 2f
+            drawLine(Soft, androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(right, y), 1.dp.toPx())
+        }
+        if (samples.size < 2) return@Canvas
+        fun buildPath(selector: (TrafficPoint) -> Long): Path {
+            val path = Path()
+            val dx = (right - left) / (samples.size - 1)
+            samples.forEachIndexed { index, sample ->
+                val x = left + index * dx
+                val ratio = (selector(sample).toFloat() / maxValue).coerceIn(0f, 1f)
+                val y = bottom - ratio * (bottom - top)
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            return path
+        }
+        drawPath(buildPath { it.uploadBytesPerSecond }, Blue, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(buildPath { it.downloadBytesPerSecond }, Color(0xFF159B72), style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 
@@ -463,37 +529,79 @@ private fun WifiServiceControlCard(
 private fun ConfigPage(
     modifier: Modifier,
     config: String,
+    validation: String,
+    validating: Boolean,
+    dirty: Boolean,
     onConfigChange: (String) -> Unit,
+    onImport: () -> Unit,
+    onExport: () -> Unit,
     onLoad: () -> Unit,
+    onValidate: () -> Unit,
     onSave: () -> Unit
 ) {
-    Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("配置管理", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                Text("/data/adb/honk-only/config.dae", fontSize = 11.sp, color = Muted)
+                Text(if (dirty) "有未保存的修改" else "/data/adb/honk-only/config.dae", fontSize = 11.sp, color = if (dirty) Blue else Muted)
             }
             IconButton(onClick = onLoad) { Icon(Icons.Rounded.Refresh, "重新读取") }
-            Button(onClick = onSave, shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Rounded.Save, null)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onImport, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
+                Icon(Icons.Rounded.FileOpen, null)
                 Spacer(Modifier.width(5.dp))
-                Text("保存")
+                Text("导入配置")
+            }
+            OutlinedButton(onClick = onExport, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
+                Icon(Icons.Rounded.FileDownload, null)
+                Spacer(Modifier.width(5.dp))
+                Text("导出配置")
             }
         }
-        Text(
-            "配置保存在 Root 运行目录。首次安装会放入官方示例模板；请先替换示例节点与订阅信息，再启动核心。",
-            color = Muted,
-            fontSize = 12.sp,
-            lineHeight = 18.sp
-        )
+        Surface(shape = RoundedCornerShape(12.dp), color = Soft) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (validation.contains("通过")) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
+                    null,
+                    tint = if (validation.contains("通过")) Color(0xFF159B72) else Muted
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(if (validating) "正在调用 Honk Core 校检…" else validation, color = Ink, fontSize = 12.sp)
+            }
+        }
         OutlinedTextField(
             value = config,
             onValueChange = onConfigChange,
-            modifier = Modifier.fillMaxSize(),
-            placeholder = { Text("尚未读取到 config.dae") },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            placeholder = { Text("导入 config.dae 后在此编辑") },
             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-            shape = RoundedCornerShape(18.dp)
+            shape = RoundedCornerShape(18.dp),
+            minLines = 12
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = onValidate,
+                enabled = !validating && config.isNotBlank(),
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Rounded.FactCheck, null)
+                Spacer(Modifier.width(5.dp))
+                Text(if (validating) "校检中…" else "校检配置")
+            }
+            Button(
+                onClick = onSave,
+                enabled = !validating && config.isNotBlank(),
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Rounded.Save, null)
+                Spacer(Modifier.width(5.dp))
+                Text("校检并保存")
+            }
+        }
+        Text("保存前会先调用内置 Honk Core 执行配置检查；检查失败不会覆盖当前配置。", color = Muted, fontSize = 10.sp)
     }
 }
 
