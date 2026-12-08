@@ -288,6 +288,8 @@ object DatabaseBootstrap {
     /** boxctl's own monitor: Wi-Fi connected => stop; Wi-Fi disconnected => start Honk. */
     private fun ensureNetworkControl(db: SQLiteDatabase): Boolean {
         val table = when {
+            hasSettingsRow(db, "network_match_settings") -> "network_match_settings"
+            hasSettingsRow(db, "wifi_match_settings") -> "wifi_match_settings"
             tableExists(db, "network_match_settings") -> "network_match_settings"
             tableExists(db, "wifi_match_settings") -> "wifi_match_settings"
             else -> {
