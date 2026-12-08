@@ -249,7 +249,7 @@ object RootRuntime {
                 cp ${q(staged.absolutePath)} "${'$'}candidate"
                 chmod 0600 "${'$'}candidate"
                 set +e
-                HONK_RUN_DIR='$HOME/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '$HOME/honk' -f "${'$'}candidate"
+                HONK_RUN_DIR='/data/adb/honk-only/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '/data/adb/honk-only/honk' -f "${'$'}candidate"
                 code=${'$'}?
                 rm -f "${'$'}candidate"
                 exit "${'$'}code"
