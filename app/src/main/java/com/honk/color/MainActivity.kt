@@ -245,7 +245,7 @@ private fun HonkApp() {
                         scope.launch {
                             validating = true
                             val result = withContext(Dispatchers.IO) { HonkServiceController.validateConfig(config) }
-                            validation = if (result.ok) "校检通过" else "校检失败"
+                            validation = if (result.ok) "校检通过" else "校检失败：" + result.output.lineSequence().firstOrNull().orEmpty().take(140)
                             message = result.output
                             validating = false
                         }
@@ -260,7 +260,7 @@ private fun HonkApp() {
                                 trafficConfig = config
                                 validation = "校检通过 · 已保存"
                             } else {
-                                validation = "校检失败，未保存"
+                                validation = "校检失败，未保存：" + result.output.lineSequence().firstOrNull().orEmpty().take(120)
                             }
                             busy = false
                         }
