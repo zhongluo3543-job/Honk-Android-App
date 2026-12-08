@@ -241,7 +241,11 @@ object RootRuntime {
                 set -eu
                 test -x '$CORE' || { echo 'honk-core 尚未安装'; exit 1; }
                 RUN_DIR='/data/adb/honk-only/run'
-                mkdir -p "${'
+                mkdir -p "${'$'}RUN_DIR"
+                chmod 0700 "${'$'}RUN_DIR"
+                test -d "${'$'}RUN_DIR" && test -w "${'$'}RUN_DIR" || { echo "校检临时目录不可写：${'$'}RUN_DIR"; exit 1; }
+                candidate=$(mktemp "${'$'}RUN_DIR/config-check.XXXXXX")
+                trap 'rm -f "${'$'}candidate"' EXIT
                 cp ${q(staged.absolutePath)} "${'$'}candidate"
                 chmod 0600 "${'$'}candidate"
                 set +e
