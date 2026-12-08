@@ -325,9 +325,9 @@ object RootRuntime {
         val files = when (source) {
             "core" -> listOf("$HOME/run/honk.log", "$HOME/honk/run/honk.log")
             "service" -> listOf("$HOME/run/service.log", "$HOME/honk/run/service.log")
-            "monitor" -> listOf("$HOME/run/monitor.log", "$HOME/run/network-monitor.log")
+            "monitor" -> listOf("$HOME/run/net.log")
             "boot" -> listOf("$HOME/run/boot.log")
-            else -> listOf("$HOME/run/honk.log", "$HOME/run/service.log", "$HOME/run/boot.log", "$HOME/honk/run/honk.log", "$HOME/honk/run/service.log")
+            else -> listOf("$HOME/run/honk.log", "$HOME/run/service.log", "$HOME/run/net.log", "$HOME/run/boot.log", "$HOME/honk/run/honk.log", "$HOME/honk/run/service.log")
         }
         val paths = files.joinToString(" ") { q(it) }
         return root(
