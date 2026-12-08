@@ -33,6 +33,9 @@ test "$ACTUAL_UPSTREAM" = "$EXPECTED_UPSTREAM" || {
 
 WORKFLOW=".github/workflows/android.yml"
 grep -Fq 'workflow_dispatch:' "$WORKFLOW"
+grep -Fq -- '--component llvm-tools' "$WORKFLOW"
+grep -Fq 'input_fingerprint' upstream/honk-android/src/crates/honk-core/build.rs
+grep -Fq 'Cargo.lock' upstream/honk-android/src/crates/honk-core/build.rs
 if grep -Eq '^[[:space:]]+(push|pull_request):' "$WORKFLOW"; then
   echo "Automatic build trigger found; only workflow_dispatch is allowed" >&2
   exit 1
