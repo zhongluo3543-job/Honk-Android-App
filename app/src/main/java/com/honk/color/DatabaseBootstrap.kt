@@ -275,9 +275,10 @@ object DatabaseBootstrap {
         primary: String,
         legacy: String
     ): String {
-        val stored = readPreferredList(db, primary, legacy)
-        if (stored.isNotBlank()) return stored
-        return readRuleValues(db, conditionType).joinToString(", ")
+        val values = linkedSetOf<String>()
+        values.addAll(splitRuleValues(readPreferredList(db, primary, legacy)))
+        values.addAll(readRuleValues(db, conditionType))
+        return values.joinToString(", ")
     }
 
     private fun readTriggerRule(db: SQLiteDatabase, name: String): WifiTriggerRuleSettings {
