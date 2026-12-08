@@ -9,6 +9,16 @@ import java.io.File
  * Repairs the missing first-run boxctl profile without touching an existing row.
  * SQLite runs against an app-owned copy; the root DB is replaced only after commit.
  */
+data class WifiServiceSettings(
+    val enabled: Boolean = false,
+    val onConnect: Int = 1,
+    val onDisconnect: Int = 1,
+    val matchEnabled: Boolean = false,
+    val listMode: String = "blacklist",
+    val ssids: String = "",
+    val bssids: String = ""
+)
+
 object DatabaseBootstrap {
     fun ensure(context: Context, home: String, bin: String): RootResult {
         val staged = File(context.cacheDir, "honk-box-bootstrap.db")
@@ -137,6 +147,107 @@ object DatabaseBootstrap {
         return committed
     }
 
+    fun readWifiSettings(context: Context, home: String): Pair<RootResult, WifiServiceSettings> {
+        val staged = stageDatabase(context, home) ?: return Pair(RootResult(1, "无法准备 box.db"), WifiServiceSettings())
+        return try {
+            val db = SQLiteDatabase.openDatabase(staged.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+            db.use {
+                val table = if (tableExists(db, "network_match_settings")) "network_match_settings" else "wifi_match_settings"
+                val settings = db.rawQuery(
+                    "SELECT network_control_enabled, use_on_wifi_connect, use_on_wifi_disconnect, enable_ssid_matching, list_mode FROM $table WHERE id=1",
+                    null
+                ).use { c ->
+                    if (!c.moveToFirst()) WifiServiceSettings() else WifiServiceSettings(
+                        enabled = c.getInt(0) != 0,
+                        onConnect = c.getInt(1).coerceIn(-1, 1),
+                        onDisconnect = c.getInt(2).coerceIn(-1, 1),
+                        matchEnabled = c.getInt(3) != 0,
+                        listMode = c.getString(4).ifBlank { "blacklist" }
+                    )
+                }
+                val ssids = readList(db, if (tableExists(db, "network_match_ssids")) "network_match_ssids" else "wifi_match_ssids")
+                val bssids = readList(db, if (tableExists(db, "network_match_bssids")) "network_match_bssids" else "wifi_match_bssids")
+                cleanup(staged)
+                Pair(RootResult(0, "已读取 Wi-Fi 服务控制设置"), settings.copy(ssids = ssids, bssids = bssids))
+            }
+        } catch (e: Exception) {
+            cleanup(staged)
+            Pair(RootResult(1, "读取 Wi-Fi 设置失败：" + (e.message ?: "unknown")), WifiServiceSettings())
+        }
+    }
+
+    fun saveWifiSettings(context: Context, home: String, settings: WifiServiceSettings): RootResult {
+        val staged = stageDatabase(context, home) ?: return RootResult(1, "无法准备 box.db")
+        return try {
+            val db = SQLiteDatabase.openDatabase(staged.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+            db.use {
+                db.beginTransaction()
+                try {
+                    val table = if (tableExists(db, "network_match_settings")) "network_match_settings" else "wifi_match_settings"
+                    val values = ContentValues().apply {
+                        put("network_control_enabled", if (settings.enabled) 1 else 0)
+                        put("use_on_wifi_connect", settings.onConnect.coerceIn(-1, 1))
+                        put("use_on_wifi_disconnect", settings.onDisconnect.coerceIn(-1, 1))
+                        put("enable_ssid_matching", if (settings.matchEnabled) 1 else 0)
+                        put("list_mode", if (settings.listMode == "whitelist") "whitelist" else "blacklist")
+                    }
+                    check(db.update(table, values, "id=1", null) == 1) { "Wi-Fi 设置记录不存在" }
+                    replaceList(db, if (tableExists(db, "network_match_ssids")) "network_match_ssids" else "wifi_match_ssids", settings.ssids)
+                    replaceList(db, if (tableExists(db, "network_match_bssids")) "network_match_bssids" else "wifi_match_bssids", settings.bssids)
+                    db.setTransactionSuccessful()
+                } finally { db.endTransaction() }
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { }
+                db.rawQuery("PRAGMA journal_mode=DELETE", null).use { }
+            }
+            val stage = staged.absolutePath
+            val commit = root("""
+                set -eu
+                test -s '$home/box.db' || { echo 'box.db 不存在'; exit 1; }
+                cp '$stage' '$home/box.db.wifi-new'
+                chmod 0600 '$home/box.db.wifi-new'
+                mv -f '$home/box.db.wifi-new' '$home/box.db'
+                rm -f '$home/box.db-wal' '$home/box.db-shm'
+                echo 'Wi-Fi 服务控制设置已保存'
+            """.trimIndent())
+            cleanup(staged)
+            commit
+        } catch (e: Exception) {
+            cleanup(staged)
+            RootResult(1, "保存 Wi-Fi 设置失败：" + (e.message ?: "unknown"))
+        }
+    }
+
+    private fun stageDatabase(context: Context, home: String): File? {
+        val staged = File(context.cacheDir, "honk-box-wifi.db")
+        val stage = staged.absolutePath
+        val uid = context.applicationInfo.uid
+        val prepared = root("""
+            set -eu
+            test -s '$home/box.db' || { echo 'box.db 不存在'; exit 1; }
+            cp '$home/box.db' '$stage'
+            if [ -f '$home/box.db-wal' ]; then cp '$home/box.db-wal' '$stage-wal'; else rm -f '$stage-wal'; fi
+            if [ -f '$home/box.db-shm' ]; then cp '$home/box.db-shm' '$stage-shm'; else rm -f '$stage-shm'; fi
+            chown $uid:$uid '$stage'
+            [ ! -f '$stage-wal' ] || chown $uid:$uid '$stage-wal'
+            [ ! -f '$stage-shm' ] || chown $uid:$uid '$stage-shm'
+            chmod 0600 '$stage'
+        """.trimIndent())
+        return if (prepared.ok) staged else null
+    }
+
+    private fun readList(db: SQLiteDatabase, table: String): String =
+        if (!tableExists(db, table)) "" else db.rawQuery("SELECT value FROM $table ORDER BY id", null).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }.joinToString("\\n")
+        }
+
+    private fun replaceList(db: SQLiteDatabase, table: String, raw: String) {
+        require(table.matches(Regex("[a-z_]+")))
+        db.delete(table, null, null)
+        raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach { value ->
+            db.insertOrThrow(table, null, ContentValues().apply { put("value", value) })
+        }
+    }
+
     /**
      * boxctl accepts only disable/tproxy/redirect. Earlier bootstrap builds
      * accidentally wrote "fakeip", which is a core DNS enhanced-mode label,
@@ -207,29 +318,9 @@ object DatabaseBootstrap {
             "enable_network_control_log" to 1L,
             "list_mode" to "blacklist"
         )
-        val inserted = insertIfMissing(db, table, defaults)
-        val isCorrect = db.rawQuery(
-            "SELECT network_control_enabled, use_on_wifi_disconnect, use_on_wifi_connect, enable_ssid_matching, enable_network_control_log, list_mode FROM $table WHERE id = 1 LIMIT 1",
-            null
-        ).use { cursor ->
-            cursor.moveToFirst() &&
-                cursor.getInt(0) == 1 &&
-                cursor.getInt(1) == 1 &&
-                cursor.getInt(2) == 0 &&
-                cursor.getInt(3) == 0 &&
-                cursor.getInt(4) == 1 &&
-                cursor.getString(5) == "blacklist"
-        }
-        if (isCorrect) return inserted
-        val values = ContentValues().apply {
-            put("network_control_enabled", 1)
-            put("use_on_wifi_disconnect", 1)
-            put("use_on_wifi_connect", 0)
-            put("enable_ssid_matching", 0)
-            put("enable_network_control_log", 1)
-            put("list_mode", "blacklist")
-        }
-        return inserted || db.update(table, values, "id = 1", null) > 0
+        // Initialize defaults only for a missing row. Never overwrite user choices
+        // during app startup; the tri-state values are -1=no-op, 0=stop, 1=start.
+        return insertIfMissing(db, table, defaults)
     }
 
     private fun tableExists(db: SQLiteDatabase, table: String): Boolean =
