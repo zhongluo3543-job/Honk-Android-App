@@ -52,6 +52,8 @@ private fun HonkApp() {
     var busy by remember { mutableStateOf(false) }
     var config by remember { mutableStateOf("") }
     var logs by remember { mutableStateOf("日志尚未读取") }
+    var wifiSettings by remember { mutableStateOf(WifiServiceSettings()) }
+    var wifiSaving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun refreshStatus() {
@@ -72,6 +74,9 @@ private fun HonkApp() {
         }
         status = result
         config = withContext(Dispatchers.IO) { HonkServiceController.readConfig().output }
+        val wifi = withContext(Dispatchers.IO) { HonkServiceController.readWifiSettings() }
+        wifiSettings = wifi.second
+        if (!wifi.first.ok) message = wifi.first.output
         busy = false
     }
 
@@ -101,6 +106,17 @@ private fun HonkApp() {
                     status,
                     message,
                     busy,
+                    wifiSettings = wifiSettings,
+                    wifiSaving = wifiSaving,
+                    onWifiSettingsChange = { wifiSettings = it },
+                    onSaveWifiSettings = {
+                        scope.launch {
+                            wifiSaving = true
+                            val saved = withContext(Dispatchers.IO) { HonkServiceController.saveWifiSettings(wifiSettings) }
+                            message = saved.output
+                            wifiSaving = false
+                        }
+                    },
                     onRefresh = { refreshStatus() },
                     onStart = {
                         scope.launch {
@@ -164,6 +180,10 @@ private fun HomePage(
     status: String,
     message: String,
     busy: Boolean,
+    wifiSettings: WifiServiceSettings,
+    wifiSaving: Boolean,
+    onWifiSettingsChange: (WifiServiceSettings) -> Unit,
+    onSaveWifiSettings: () -> Unit,
     onRefresh: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit
@@ -224,6 +244,12 @@ private fun HomePage(
                 }
             }
         }
+        WifiServiceControlCard(
+            settings = wifiSettings,
+            saving = wifiSaving,
+            onChange = onWifiSettingsChange,
+            onSave = onSaveWifiSettings
+        )
         Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -244,6 +270,75 @@ private fun HomePage(
         }
         Text("运行目录  /data/adb/honk-only", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun WifiServiceControlCard(
+    settings: WifiServiceSettings,
+    saving: Boolean,
+    onChange: (WifiServiceSettings) -> Unit,
+    onSave: () -> Unit
+) {
+    val choices = listOf(-1 to "不操作", 1 to "启动", 0 to "停止")
+    Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Wi-Fi 自动服务控制", fontWeight = FontWeight.SemiBold, color = Ink)
+                    Text("由 boxctl 网络监控执行；关闭总开关不影响手动启停", color = Muted, fontSize = 11.sp)
+                }
+                Switch(checked = settings.enabled, onCheckedChange = { onChange(settings.copy(enabled = it)) })
+            }
+            HorizontalDivider(color = Soft)
+            Text("Wi-Fi 连接时", color = Ink, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                choices.forEach { (value, label) ->
+                    FilterChip(selected = settings.onConnect == value, onClick = { onChange(settings.copy(onConnect = value)) }, label = { Text(label) })
+                }
+            }
+            Text("Wi-Fi 断开时", color = Ink, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                choices.forEach { (value, label) ->
+                    FilterChip(selected = settings.onDisconnect == value, onClick = { onChange(settings.copy(onDisconnect = value)) }, label = { Text(label) })
+                }
+            }
+            HorizontalDivider(color = Soft)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("SSID / BSSID 网络匹配", color = Ink, fontWeight = FontWeight.Medium)
+                    Text("启用后按名单匹配结果决定连接时的动作", color = Muted, fontSize = 11.sp)
+                }
+                Switch(checked = settings.matchEnabled, onCheckedChange = { onChange(settings.copy(matchEnabled = it)) })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = settings.listMode == "whitelist", onClick = { onChange(settings.copy(listMode = "whitelist")) }, label = { Text("白名单") })
+                FilterChip(selected = settings.listMode != "whitelist", onClick = { onChange(settings.copy(listMode = "blacklist")) }, label = { Text("黑名单") })
+            }
+            OutlinedTextField(
+                value = settings.ssids,
+                onValueChange = { onChange(settings.copy(ssids = it)) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("SSID（每行一个）") },
+                placeholder = { Text("Home Wi-Fi") },
+                minLines = 2,
+                textStyle = MaterialTheme.typography.bodySmall
+            )
+            OutlinedTextField(
+                value = settings.bssids,
+                onValueChange = { onChange(settings.copy(bssids = it)) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("BSSID（每行一个）") },
+                placeholder = { Text("AA:BB:CC:DD:EE:FF") },
+                minLines = 2,
+                textStyle = MaterialTheme.typography.bodySmall
+            )
+            Button(onClick = onSave, enabled = !saving, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.Save, null)
+                Spacer(Modifier.width(6.dp))
+                Text(if (saving) "正在保存…" else "保存 Wi-Fi 服务控制")
+            }
+        }
     }
 }
 
