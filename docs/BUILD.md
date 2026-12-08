@@ -12,7 +12,7 @@
 
 ## 编译链
 
-- Honk 源码子模块：`zhongluo3543/honk-android`，固定提交 `90a790a7c333708e168ac4e5c4b48628ee4f6317`。
+- Honk 源码子模块：`zhongluo3543/honk-android`，固定提交 `c63ee2e6a87d8efd8080a3644d71272104d81472`。
 - Honk Core：Rust 1.100.0 + `aarch64-unknown-linux-musl`，由 Fork 根目录 `build.sh` 编译。
 - boxctl / boxbpf：Rust 1.99.1 + `aarch64-unknown-linux-musl`，由 Fork 根目录 `build-boxctl.sh` 编译。
 - 交叉编译器：Fork 自带 `toolchain/` 包装器，使用 Zig 0.16.0 与 llvm-ar-18。
