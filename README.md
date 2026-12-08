@@ -11,7 +11,7 @@ Android 端 Honk Root 控制应用，包名固定为 `com.honk.color`。
 - 首页核心状态默认折叠并简化显示；实时流量趋势通过本机 Clash API `/traffic` 更新。
 - 运行日志。
 - Doona 使用 Honk Core 内嵌 Native UI：`http://127.0.0.1:9527/ui/`。
-- 服务页支持 Wi-Fi 连接/断开时的自动启停与 SSID/BSSID 白名单/黑名单；不提供共享网络控制，也不修改 Android Private DNS。
+- 服务页显示核心运行状态与策略开关，支持四组独立 Wi-Fi 连接/断开启动/停止规则；每组可分别配置 SSID/BSSID 多值条件，取消白名单/黑名单；不提供共享网络控制，也不修改 Android Private DNS。
 - Material 3 Compose 简约界面与实时上下行流量图表。
 
 ## 工程结构
