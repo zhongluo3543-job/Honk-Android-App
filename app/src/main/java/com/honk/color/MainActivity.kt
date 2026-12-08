@@ -94,9 +94,10 @@ private fun HonkApp() {
             bottomBar = {
                 NavigationBar(containerColor = Color.White) {
                     NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Rounded.Home, null) }, label = { Text("首页") })
-                    NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Rounded.Tune, null) }, label = { Text("配置") })
-                    NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Rounded.Dashboard, null) }, label = { Text("Doona") })
-                    NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Rounded.Terminal, null) }, label = { Text("日志") })
+                    NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Rounded.Wifi, null) }, label = { Text("服务") })
+                    NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Rounded.Tune, null) }, label = { Text("配置") })
+                    NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Rounded.Dashboard, null) }, label = { Text("Doona") })
+                    NavigationBarItem(tab == 4, { tab = 4 }, icon = { Icon(Icons.Rounded.Terminal, null) }, label = { Text("日志") })
                 }
             }
         ) { padding ->
@@ -106,17 +107,6 @@ private fun HonkApp() {
                     status,
                     message,
                     busy,
-                    wifiSettings = wifiSettings,
-                    wifiSaving = wifiSaving,
-                    onWifiSettingsChange = { wifiSettings = it },
-                    onSaveWifiSettings = {
-                        scope.launch {
-                            wifiSaving = true
-                            val saved = withContext(Dispatchers.IO) { HonkServiceController.saveWifiSettings(wifiSettings) }
-                            message = saved.output
-                            wifiSaving = false
-                        }
-                    },
                     onRefresh = { refreshStatus() },
                     onStart = {
                         scope.launch {
@@ -137,7 +127,21 @@ private fun HonkApp() {
                         }
                     }
                 )
-                1 -> ConfigPage(
+                1 -> ServicePage(
+                    Modifier.padding(padding),
+                    wifiSettings,
+                    wifiSaving,
+                    onChange = { wifiSettings = it },
+                    onSave = {
+                        scope.launch {
+                            wifiSaving = true
+                            val saved = withContext(Dispatchers.IO) { HonkServiceController.saveWifiSettings(wifiSettings) }
+                            message = saved.output
+                            wifiSaving = false
+                        }
+                    }
+                )
+                2 -> ConfigPage(
                     Modifier.padding(padding),
                     config,
                     onConfigChange = { config = it },
@@ -157,7 +161,7 @@ private fun HonkApp() {
                         }
                     }
                 )
-                2 -> DoonaPage(Modifier.padding(padding))
+                3 -> DoonaPage(Modifier.padding(padding))
                 else -> LogsPage(
                     Modifier.padding(padding),
                     logs,
@@ -180,10 +184,6 @@ private fun HomePage(
     status: String,
     message: String,
     busy: Boolean,
-    wifiSettings: WifiServiceSettings,
-    wifiSaving: Boolean,
-    onWifiSettingsChange: (WifiServiceSettings) -> Unit,
-    onSaveWifiSettings: () -> Unit,
     onRefresh: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit
@@ -244,12 +244,6 @@ private fun HomePage(
                 }
             }
         }
-        WifiServiceControlCard(
-            settings = wifiSettings,
-            saving = wifiSaving,
-            onChange = onWifiSettingsChange,
-            onSave = onSaveWifiSettings
-        )
         Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -270,6 +264,25 @@ private fun HomePage(
         }
         Text("运行目录  /data/adb/honk-only", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun ServicePage(
+    modifier: Modifier,
+    settings: WifiServiceSettings,
+    saving: Boolean,
+    onChange: (WifiServiceSettings) -> Unit,
+    onSave: () -> Unit
+) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Spacer(Modifier.height(10.dp))
+        Text("服务控制", fontSize = 25.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+        Text("设置 Wi-Fi 连接状态变化时，由 boxctl 自动执行的服务动作。", color = Muted, fontSize = 12.sp)
+        WifiServiceControlCard(settings, saving, onChange, onSave)
     }
 }
 
