@@ -4,6 +4,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 EXPECTED_UPSTREAM="aa6738a4ef50d64d6ea678e0a350fcda36ddf6ed"
+[[ "$EXPECTED_UPSTREAM" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid EXPECTED_UPSTREAM SHA" >&2; exit 1; }
 for path in \
   app/src/main/AndroidManifest.xml \
   app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml \
