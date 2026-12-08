@@ -242,7 +242,7 @@ object RootRuntime {
                 set -eu
                 test -x '$CORE' || { echo 'honk-core 尚未安装'; exit 1; }
                 mkdir -p '$HOME/run'
-                candidate="${'
+                candidate="${'$'}HOME/run/config-check-${'$'}${'$'}.dae"
                 cp ${q(staged.absolutePath)} "${'$'}candidate"
                 chmod 0600 "${'$'}candidate"
                 set +e
