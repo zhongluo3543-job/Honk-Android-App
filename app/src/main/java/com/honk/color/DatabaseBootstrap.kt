@@ -9,14 +9,18 @@ import java.io.File
  * Repairs the missing first-run boxctl profile without touching an existing row.
  * SQLite runs against an app-owned copy; the root DB is replaced only after commit.
  */
-data class WifiServiceSettings(
+data class WifiTriggerRuleSettings(
     val enabled: Boolean = false,
-    val onConnect: Int = 1,
-    val onDisconnect: Int = 1,
-    val matchEnabled: Boolean = false,
-    val listMode: String = "blacklist",
     val ssids: String = "",
     val bssids: String = ""
+)
+
+data class WifiServiceSettings(
+    val enabled: Boolean = false,
+    val connectStart: WifiTriggerRuleSettings = WifiTriggerRuleSettings(),
+    val connectStop: WifiTriggerRuleSettings = WifiTriggerRuleSettings(enabled = true),
+    val disconnectStart: WifiTriggerRuleSettings = WifiTriggerRuleSettings(enabled = true),
+    val disconnectStop: WifiTriggerRuleSettings = WifiTriggerRuleSettings()
 )
 
 object DatabaseBootstrap {
@@ -153,22 +157,25 @@ object DatabaseBootstrap {
             val db = SQLiteDatabase.openDatabase(staged.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
             try {
                 val table = if (hasSettingsRow(db, "network_match_settings")) "network_match_settings" else "wifi_match_settings"
-                val settings = db.rawQuery(
-                    "SELECT network_control_enabled, use_on_wifi_connect, use_on_wifi_disconnect, enable_ssid_matching, list_mode FROM $table WHERE id=1",
-                    null
-                ).use { c ->
-                    if (!c.moveToFirst()) WifiServiceSettings() else WifiServiceSettings(
-                        enabled = c.getInt(0) != 0,
-                        onConnect = c.getInt(1).coerceIn(-1, 1),
-                        onDisconnect = c.getInt(2).coerceIn(-1, 1),
-                        matchEnabled = c.getInt(3) != 0,
-                        listMode = c.getString(4).ifBlank { "blacklist" }
+                val enabled = db.rawQuery(
+                    "SELECT network_control_enabled FROM $table WHERE id=1", null
+                ).use { cursor -> cursor.moveToFirst() && cursor.getInt(0) != 0 }
+                val hasRules = db.rawQuery(
+                    "SELECT 1 FROM network_match_conditions WHERE lower(type) LIKE 'wifi_rule_%' LIMIT 1", null
+                ).use { it.moveToFirst() }
+                val settings = if (!hasRules) {
+                    WifiServiceSettings(enabled = enabled)
+                } else {
+                    WifiServiceSettings(
+                        enabled = enabled,
+                        connectStart = readTriggerRule(db, "connect_start"),
+                        connectStop = readTriggerRule(db, "connect_stop"),
+                        disconnectStart = readTriggerRule(db, "disconnect_start"),
+                        disconnectStop = readTriggerRule(db, "disconnect_stop")
                     )
                 }
-                val ssids = readPreferredList(db, "network_match_ssids", "wifi_match_ssids")
-                val bssids = readPreferredList(db, "network_match_bssids", "wifi_match_bssids")
                 cleanup(staged)
-                Pair(RootResult(0, "已读取 Wi-Fi 服务控制设置"), settings.copy(ssids = ssids, bssids = bssids))
+                Pair(RootResult(0, "已读取 Wi-Fi 服务控制设置"), settings)
             } finally { db.close() }
         } catch (e: Exception) {
             cleanup(staged)
@@ -179,6 +186,19 @@ object DatabaseBootstrap {
     fun saveWifiSettings(context: Context, home: String, settings: WifiServiceSettings): RootResult {
         val staged = stageDatabase(context, home) ?: return RootResult(1, "无法准备 box.db")
         return try {
+            val rules = listOf(
+                "connect_start" to settings.connectStart,
+                "connect_stop" to settings.connectStop,
+                "disconnect_start" to settings.disconnectStart,
+                "disconnect_stop" to settings.disconnectStop
+            )
+            rules.forEach { (name, rule) ->
+                val invalid = splitRuleValues(rule.bssids).firstOrNull {
+                    !Regex("(?i)^[0-9a-f]{2}(:[0-9a-f]{2}){5}$").matches(it)
+                }
+                require(invalid == null) { "BSSID 格式不正确：$invalid" }
+            }
+
             val db = SQLiteDatabase.openDatabase(staged.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
             try {
                 db.beginTransaction()
@@ -186,22 +206,27 @@ object DatabaseBootstrap {
                     val table = if (hasSettingsRow(db, "network_match_settings")) "network_match_settings" else "wifi_match_settings"
                     val values = ContentValues().apply {
                         put("network_control_enabled", if (settings.enabled) 1 else 0)
-                        put("use_on_wifi_connect", settings.onConnect.coerceIn(-1, 1))
-                        put("use_on_wifi_disconnect", settings.onDisconnect.coerceIn(-1, 1))
-                        put("enable_ssid_matching", if (settings.matchEnabled) 1 else 0)
-                        put("list_mode", if (settings.listMode == "whitelist") "whitelist" else "blacklist")
                     }
                     check(db.update(table, values, "id=1", null) == 1) { "Wi-Fi 设置记录不存在" }
-                    replaceBothLists(db, "network_match_ssids", "wifi_match_ssids", settings.ssids)
-                    replaceBothLists(db, "network_match_bssids", "wifi_match_bssids", settings.bssids)
-                    if (tableExists(db, "network_match_conditions")) {
-                        db.delete("network_match_conditions", "lower(type) IN ('ssid', 'bssid')", null)
+                    check(tableExists(db, "network_match_conditions")) { "box.db 缺少 network_match_conditions 表，请重新部署运行文件" }
+                    db.delete("network_match_conditions", "lower(type) LIKE 'wifi_rule_%'", null)
+
+                    var order = 0
+                    rules.forEach { (name, rule) ->
+                        insertRuleCondition(db, "wifi_rule_${name}_enabled", if (rule.enabled) "1" else "0", order++)
+                        splitRuleValues(rule.ssids).forEach { value ->
+                            insertRuleCondition(db, "wifi_rule_${name}_ssid", value, order++)
+                        }
+                        splitRuleValues(rule.bssids).forEach { value ->
+                            insertRuleCondition(db, "wifi_rule_${name}_bssid", value.lowercase(), order++)
+                        }
                     }
                     db.setTransactionSuccessful()
                 } finally { db.endTransaction() }
                 db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { }
                 db.rawQuery("PRAGMA journal_mode=DELETE", null).use { }
             } finally { db.close() }
+
             val stage = staged.absolutePath
             val commit = root("""
                 set -eu
@@ -211,7 +236,7 @@ object DatabaseBootstrap {
                 chmod 0600 '$home/box.db.wifi-new'
                 mv -f '$home/box.db.wifi-new' '$home/box.db'
                 rm -f '$home/box.db-wal' '$home/box.db-shm'
-                echo 'Wi-Fi 服务控制设置已保存'
+                echo '四组 Wi-Fi 触发规则已保存'
             """.trimIndent())
             cleanup(staged)
             commit
@@ -220,6 +245,46 @@ object DatabaseBootstrap {
             RootResult(1, "保存 Wi-Fi 设置失败：" + (e.message ?: "unknown"))
         }
     }
+
+    private fun readTriggerRule(db: SQLiteDatabase, name: String): WifiTriggerRuleSettings {
+        val enabled = readRuleValues(db, "wifi_rule_${name}_enabled").firstOrNull()
+            ?.let { it == "1" || it.equals("true", true) } ?: false
+        return WifiTriggerRuleSettings(
+            enabled = enabled,
+            ssids = readRuleValues(db, "wifi_rule_${name}_ssid").joinToString(", "),
+            bssids = readRuleValues(db, "wifi_rule_${name}_bssid").joinToString(", ")
+        )
+    }
+
+    private fun readRuleValues(db: SQLiteDatabase, type: String): List<String> {
+        val values = mutableListOf<String>()
+        db.rawQuery(
+            "SELECT value FROM network_match_conditions WHERE lower(type)=? ORDER BY sort_order, id",
+            arrayOf(type)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val value = cursor.getString(0).trim()
+                if (value.isNotEmpty() && value !in values) values.add(value)
+            }
+        }
+        return values
+    }
+
+    private fun insertRuleCondition(db: SQLiteDatabase, type: String, value: String, order: Int) {
+        db.insertOrThrow(
+            "network_match_conditions",
+            null,
+            ContentValues().apply {
+                put("type", type)
+                put("value", value)
+                put("enabled", 1)
+                put("sort_order", order)
+            }
+        )
+    }
+
+    private fun splitRuleValues(raw: String): List<String> =
+        raw.split(',', '\\n', '\\r').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     private fun stageDatabase(context: Context, home: String): File? {
         val staged = File(context.cacheDir, "honk-box-wifi.db")
