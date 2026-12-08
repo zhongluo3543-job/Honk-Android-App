@@ -91,6 +91,9 @@ grep -Fq 'wifi_rule_' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
 grep -Fq 'wifi_trigger_rules' upstream/honk-android/boxproxy/boxctl/src/config.rs
 grep -Fq 'Stop always wins' upstream/honk-android/boxproxy/boxctl/src/monitor/policy.rs
 grep -Fq 'monitor restart' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq "raw.split(',', '\\n', '\\r')" app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq 'return values.joinToString("\\n")' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq 'joinToString("\\n")' app/src/main/java/com/honk/color/RootRuntime.kt
 if grep -R -n --exclude=check-project.sh 'honk-wifid' app/src/main/java .github/workflows scripts; then
   echo "Legacy honk-wifid binary reference found in the active app/build pipeline" >&2
   exit 1
