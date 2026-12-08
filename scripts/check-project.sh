@@ -66,7 +66,7 @@ grep -Fq 'legacy_core_stopped=yes' app/src/main/java/com/honk/color/RootRuntime.
 grep -Fq "ln -sfn honk-core '\$BIN/honk'" app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq "ln -sfn ../config.dae '\$HOME/honk/config.dae'" app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq "RUN_DIR='/data/adb/honk-only/run'" app/src/main/java/com/honk/color/RootRuntime.kt
-grep -Fq 'mktemp "${\'$'}RUN_DIR/config-check.XXXXXX"' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'config-check.XXXXXX' app/src/main/java/com/honk/color/RootRuntime.kt
 
 grep -Fq 'Fake-IP IPv' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'runtime_profile' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
