@@ -194,6 +194,9 @@ object DatabaseBootstrap {
                     check(db.update(table, values, "id=1", null) == 1) { "Wi-Fi 设置记录不存在" }
                     replaceBothLists(db, "network_match_ssids", "wifi_match_ssids", settings.ssids)
                     replaceBothLists(db, "network_match_bssids", "wifi_match_bssids", settings.bssids)
+                    if (tableExists(db, "network_match_conditions")) {
+                        db.delete("network_match_conditions", "lower(type) IN ('ssid', 'bssid')", null)
+                    }
                     db.setTransactionSuccessful()
                 } finally { db.endTransaction() }
                 db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { }
