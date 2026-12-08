@@ -193,9 +193,12 @@ object RootRuntime {
 
     fun status(): RootResult {
         val result = root(
-            "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG status && " +
-                "$BOXCTL --home $HOME monitor status && " +
-                "dumpsys wifi 2>/dev/null | grep -m 2 -E 'SSID:|BSSID:' | sed 's/^/Wi-Fi: /' || true"
+            """
+            set -e
+            '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' status
+            '$BOXCTL' --home '$HOME' monitor status
+            dumpsys wifi 2>/dev/null | grep -m 2 -E 'SSID:|BSSID:' | sed 's/^/Wi-Fi: /' || true
+            """.trimIndent()
         )
         if (!result.ok) return result
         val cleanOutput = result.output.lineSequence().map { line ->
