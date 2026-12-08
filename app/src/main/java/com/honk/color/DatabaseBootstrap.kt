@@ -206,6 +206,7 @@ object DatabaseBootstrap {
             val commit = root("""
                 set -eu
                 test -s '$home/box.db' || { echo 'box.db 不存在'; exit 1; }
+                if [ ! -e '$home/box.db.wifi.bak' ]; then cp -p '$home/box.db' '$home/box.db.wifi.bak'; fi
                 cp '$stage' '$home/box.db.wifi-new'
                 chmod 0600 '$home/box.db.wifi-new'
                 mv -f '$home/box.db.wifi-new' '$home/box.db'
