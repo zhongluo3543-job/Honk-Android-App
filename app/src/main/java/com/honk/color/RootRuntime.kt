@@ -224,10 +224,9 @@ object RootRuntime {
 
     private fun normalizeConfigContent(content: String): String? {
         val dataDir = Regex("(?m)^([\\t ]*data_dir[\\t ]*:[\\t ]*).*$")
-        if (!dataDir.containsMatchIn(content)) return null
-        return dataDir.replaceFirst(content) { match ->
-            match.groupValues[1] + "'$DATA_DIR'"
-        }
+        val match = dataDir.find(content) ?: return null
+        val normalizedLine = match.groupValues[1] + "'$DATA_DIR'"
+        return content.replaceRange(match.range, normalizedLine)
     }
 
     fun validateConfig(content: String): RootResult {
