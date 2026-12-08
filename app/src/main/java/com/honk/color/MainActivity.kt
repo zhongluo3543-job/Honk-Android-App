@@ -210,12 +210,16 @@ private fun HonkApp() {
                     status,
                     wifiSettings,
                     wifiSaving,
+                    onRefresh = { refreshStatus() },
                     onChange = { wifiSettings = it },
                     onSave = {
                         scope.launch {
                             wifiSaving = true
                             val saved = withContext(Dispatchers.IO) { HonkServiceController.saveWifiSettings(wifiSettings) }
                             message = saved.output
+                            if (saved.ok) {
+                                status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
+                            }
                             wifiSaving = false
                         }
                     }
@@ -445,6 +449,7 @@ private fun ServicePage(
     status: String,
     settings: WifiServiceSettings,
     saving: Boolean,
+    onRefresh: () -> Unit,
     onChange: (WifiServiceSettings) -> Unit,
     onSave: () -> Unit
 ) {
@@ -479,7 +484,8 @@ private fun ServicePage(
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    Text(coreState, color = Ink, fontWeight = FontWeight.SemiBold)
+                    Text(coreState, color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "刷新核心状态") }
                 }
                 Text("策略开关: ${if (settings.enabled) "已启用" else "已禁用"}", color = Ink, fontSize = 13.sp)
                 HorizontalDivider(color = Soft)
