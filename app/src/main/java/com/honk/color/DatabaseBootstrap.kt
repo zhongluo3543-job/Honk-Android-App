@@ -151,8 +151,8 @@ object DatabaseBootstrap {
         val staged = stageDatabase(context, home) ?: return Pair(RootResult(1, "无法准备 box.db"), WifiServiceSettings())
         return try {
             val db = SQLiteDatabase.openDatabase(staged.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
-            db.use {
-                val table = if (tableExists(db, "network_match_settings")) "network_match_settings" else "wifi_match_settings"
+            try {
+                val table = if (hasSettingsRow(db, "network_match_settings")) "network_match_settings" else "wifi_match_settings"
                 val settings = db.rawQuery(
                     "SELECT network_control_enabled, use_on_wifi_connect, use_on_wifi_disconnect, enable_ssid_matching, list_mode FROM $table WHERE id=1",
                     null
@@ -169,7 +169,7 @@ object DatabaseBootstrap {
                 val bssids = readList(db, if (tableExists(db, "network_match_bssids")) "network_match_bssids" else "wifi_match_bssids")
                 cleanup(staged)
                 Pair(RootResult(0, "已读取 Wi-Fi 服务控制设置"), settings.copy(ssids = ssids, bssids = bssids))
-            }
+            } finally { db.close() }
         } catch (e: Exception) {
             cleanup(staged)
             Pair(RootResult(1, "读取 Wi-Fi 设置失败：" + (e.message ?: "unknown")), WifiServiceSettings())
@@ -180,10 +180,10 @@ object DatabaseBootstrap {
         val staged = stageDatabase(context, home) ?: return RootResult(1, "无法准备 box.db")
         return try {
             val db = SQLiteDatabase.openDatabase(staged.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
-            db.use {
+            try {
                 db.beginTransaction()
                 try {
-                    val table = if (tableExists(db, "network_match_settings")) "network_match_settings" else "wifi_match_settings"
+                    val table = if (hasSettingsRow(db, "network_match_settings")) "network_match_settings" else "wifi_match_settings"
                     val values = ContentValues().apply {
                         put("network_control_enabled", if (settings.enabled) 1 else 0)
                         put("use_on_wifi_connect", settings.onConnect.coerceIn(-1, 1))
@@ -198,7 +198,7 @@ object DatabaseBootstrap {
                 } finally { db.endTransaction() }
                 db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { }
                 db.rawQuery("PRAGMA journal_mode=DELETE", null).use { }
-            }
+            } finally { db.close() }
             val stage = staged.absolutePath
             val commit = root("""
                 set -eu
@@ -235,10 +235,17 @@ object DatabaseBootstrap {
         return if (prepared.ok) staged else null
     }
 
-    private fun readList(db: SQLiteDatabase, table: String): String =
-        if (!tableExists(db, table)) "" else db.rawQuery("SELECT value FROM $table ORDER BY id", null).use { c ->
-            buildList { while (c.moveToNext()) add(c.getString(0)) }.joinToString("\\n")
+    private fun hasSettingsRow(db: SQLiteDatabase, table: String): Boolean =
+        tableExists(db, table) && db.rawQuery("SELECT 1 FROM $table WHERE id=1 LIMIT 1", null).use { it.moveToFirst() }
+
+    private fun readList(db: SQLiteDatabase, table: String): String {
+        if (!tableExists(db, table)) return ""
+        val values = mutableListOf<String>()
+        db.rawQuery("SELECT value FROM $table ORDER BY id", null).use { c ->
+            while (c.moveToNext()) values.add(c.getString(0))
         }
+        return values.joinToString("\\n")
+    }
 
     private fun replaceList(db: SQLiteDatabase, table: String, raw: String) {
         require(table.matches(Regex("[a-z_]+")))
