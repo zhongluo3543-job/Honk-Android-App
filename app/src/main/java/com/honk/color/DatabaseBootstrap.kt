@@ -319,7 +319,7 @@ object DatabaseBootstrap {
     }
 
     private fun splitRuleValues(raw: String): List<String> =
-        raw.split(',', '\\n', '\\r').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        raw.split(',', '\n', '\r').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     private fun stageDatabase(context: Context, home: String): File? {
         val staged = File(context.cacheDir, "honk-box-wifi.db")
@@ -358,7 +358,7 @@ object DatabaseBootstrap {
         db.rawQuery("SELECT value FROM $table ORDER BY id", null).use { c ->
             while (c.moveToNext()) values.add(c.getString(0))
         }
-        return values.joinToString("\\n")
+        return values.joinToString("\n")
     }
 
     private fun replaceList(db: SQLiteDatabase, table: String, raw: String) {
