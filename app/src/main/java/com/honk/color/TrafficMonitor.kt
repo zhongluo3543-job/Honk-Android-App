@@ -26,6 +26,7 @@ data class TrafficUpdate(
 object TrafficMonitor {
     private data class Endpoint(val url: String, val secret: String)
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun stream(config: String): Flow<TrafficUpdate> = callbackFlow {
         val endpoint = parseEndpoint(config)
         if (endpoint == null) {
