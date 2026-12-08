@@ -26,7 +26,7 @@
 
 ## 本地构建
 
-先安装与 CI 相同版本的 Rust、nightly rust-src、bpf-linker、Zig 0.16.0、clang/LLVM 18、cmake、Node.js 22、pnpm、Java 17 和 Android SDK，然后执行：
+先安装与 CI 相同版本的 Rust、nightly rust-src、llvm-tools、bpf-linker、Zig 0.16.0、clang/LLVM 18、cmake、Node.js 22、pnpm、Java 17 和 Android SDK，然后执行：
 
 ```bash
 git clone --recurse-submodules https://github.com/zhongluo3543/Honk-Android-App.git
