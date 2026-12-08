@@ -258,8 +258,8 @@ object DatabaseBootstrap {
             if (!cursor.moveToFirst()) Triple(0, 1, false)
             else Triple(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2) != 0)
         }
-        val ssids = if (legacy.third) readPreferredList(db, "network_match_ssids", "wifi_match_ssids") else ""
-        val bssids = if (legacy.third) readPreferredList(db, "network_match_bssids", "wifi_match_bssids") else ""
+        val ssids = if (legacy.third) readLegacyMatchList(db, "ssid", "network_match_ssids", "wifi_match_ssids") else ""
+        val bssids = if (legacy.third) readLegacyMatchList(db, "bssid", "network_match_bssids", "wifi_match_bssids") else ""
         return WifiServiceSettings(
             enabled = enabled,
             connectStart = WifiTriggerRuleSettings(legacy.first == 1, ssids, bssids),
@@ -267,6 +267,17 @@ object DatabaseBootstrap {
             disconnectStart = WifiTriggerRuleSettings(legacy.second == 1, ssids, bssids),
             disconnectStop = WifiTriggerRuleSettings(legacy.second == 0, ssids, bssids)
         )
+    }
+
+    private fun readLegacyMatchList(
+        db: SQLiteDatabase,
+        conditionType: String,
+        primary: String,
+        legacy: String
+    ): String {
+        val stored = readPreferredList(db, primary, legacy)
+        if (stored.isNotBlank()) return stored
+        return readRuleValues(db, conditionType).joinToString(", ")
     }
 
     private fun readTriggerRule(db: SQLiteDatabase, name: String): WifiTriggerRuleSettings {
@@ -282,7 +293,7 @@ object DatabaseBootstrap {
     private fun readRuleValues(db: SQLiteDatabase, type: String): List<String> {
         val values = mutableListOf<String>()
         db.rawQuery(
-            "SELECT value FROM network_match_conditions WHERE lower(type)=? ORDER BY sort_order, id",
+            "SELECT value FROM network_match_conditions WHERE lower(type)=? AND enabled != 0 ORDER BY sort_order, id",
             arrayOf(type)
         ).use { cursor ->
             while (cursor.moveToNext()) {
