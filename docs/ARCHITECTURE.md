@@ -6,7 +6,7 @@
 - APK 内置从个人 Fork 源码编译的 Honk ARM64 `honk-core`、匹配版本的 `boxctl`、`boxbpf` 和示例 DAE 配置；不打包 Mihomo、Sing-box、Meow 或其他代理 Core。
 - Core 工作目录固定为 `/data/adb/honk-only`，与旧的 Honk4Magisk 路径分开。
 - Doona 是 Honk Core 内嵌的 Native UI，通过 `http://127.0.0.1:9527/ui/` 访问，不再单独打包一套 Web 面板。
-- App 不提供 Wi-Fi 匹配、SSID/BSSID 匹配或共享网络控制界面。
+- App 提供独立“服务”页：可设置 Wi-Fi 连接/断开时的启动、停止或不操作，启用总开关，并按 SSID/BSSID 列表与白名单/黑名单匹配；不提供共享网络控制。
 - 不修改 Android Private DNS。
 - `boxctl` 是 Core 生命周期、网络监听和路由规则的唯一管理者；App 不直接启动第二个 honk-core 进程，也不安装独立 `honk-wifid`。
 
@@ -37,7 +37,7 @@ App 仓库通过 `upstream/honk-android` 子模块固定引用 `zhongluo3543/hon
 - 停止：`boxctl --home ... --core honk --bin-path ... --config ... down`
 - 开机/自动策略：`boxctl --home ... --core honk --bin-path ... --config ... boot`
 
-`boxctl boot` 先按当前 Wi-Fi 状态应用策略，再启动内部 monitor worker。它通过 Route Netlink 监听网络变化，600ms 静默防抖（最多 2 秒），并在监听异常时重试；优先用 `cmd wifi status` 识别 Wi-Fi，备用 `getprop`、`ip`、`iw`、`iwconfig`，支持 `wlan` / `swlan`。当前策略为蜂窝数据代理：Wi-Fi 连接停止 Honk，Wi-Fi 断开后启动 Honk，不做 SSID/BSSID 匹配。App 安装 `/data/adb/service.d/90-honk-only.sh`，开机完成后执行 `boxctl boot`。
+`boxctl boot` 先按当前 Wi-Fi 状态应用策略，再启动内部 monitor worker。它通过 Route Netlink 监听网络变化，600ms 静默防抖（最多 2 秒），并在监听异常时重试；优先用 `cmd wifi status` 识别 Wi-Fi，备用 `getprop`、`ip`、`iw`、`iwconfig`，支持 `wlan` / `swlan`。当前策略由用户在“服务”页配置；连接和断开事件分别支持启动、停止、不操作，并支持 SSID/BSSID 白名单或黑名单。App 安装 `/data/adb/service.d/90-honk-only.sh`，开机完成后执行 `boxctl boot`。
 
 这沿用 boxctl 已有的 PID 检查、旧进程清理、配置检查、启动存活探测和停止回收流程。App 层串行执行 Root 操作，防止连续点击并发触发服务生命周期。首页只保留手动启停；手动启动走 `boot` 并遵守网络策略，停止走 `down`。`up` 不用于首页按钮，因为它会直接启动 Core，可能在 Wi-Fi 已连接时破坏 Wi-Fi 直连策略。`global.data_dir` 在部署/保存配置后原子统一为 `/data/adb/honk-only/honk/data`，与 boxctl 在 `service/command.rs` 中实际传给 Honk 的 `-d` 参数一致。AsteriskBOX 的模块化 Root 生命周期、状态快照和操作串行化作为设计参考；没有复制其 Sing-box 数据面，也没有把其守护进程与 Honk 的 boxctl 生命周期叠加。
 
