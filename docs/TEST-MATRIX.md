@@ -33,6 +33,10 @@
 - [ ] SSID 与 BSSID 同时填写时按 AND 匹配，单项留空时不限制该维度，两项留空时匹配任意网络
 - [ ] 同一事件同时命中启动和停止规则时，停止优先
 - [ ] 修改规则后 boxctl monitor restart 重新加载并按新规则执行
+- [ ] Core 停止时 Supervisor 仍保持运行，并可响应后续 Wi-Fi 启动事件
+- [ ] 后台 Supervisor 继承父进程的 --home/--db/--core/--bin-path/--config/--mode 参数
+- [ ] Wi-Fi 断开时 Android 清空 SSID/BSSID，仍能按上一次连接身份匹配断开启动/停止规则
+- [ ] 自动启动执行后复核 Core PID；启动失败记录原因且不把失败误报为成功
 - [ ] 不包含独立 honk-wifid 守护进程或共享网络控制
 
 真机项目未通过前，不能把以上项目标记为已验证。CI 成功仅证明 APK 可构建及打包内容符合预期。
