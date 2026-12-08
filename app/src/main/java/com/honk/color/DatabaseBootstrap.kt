@@ -165,8 +165,8 @@ object DatabaseBootstrap {
                         listMode = c.getString(4).ifBlank { "blacklist" }
                     )
                 }
-                val ssids = readList(db, if (tableExists(db, "network_match_ssids")) "network_match_ssids" else "wifi_match_ssids")
-                val bssids = readList(db, if (tableExists(db, "network_match_bssids")) "network_match_bssids" else "wifi_match_bssids")
+                val ssids = readPreferredList(db, "network_match_ssids", "wifi_match_ssids")
+                val bssids = readPreferredList(db, "network_match_bssids", "wifi_match_bssids")
                 cleanup(staged)
                 Pair(RootResult(0, "已读取 Wi-Fi 服务控制设置"), settings.copy(ssids = ssids, bssids = bssids))
             } finally { db.close() }
@@ -192,8 +192,8 @@ object DatabaseBootstrap {
                         put("list_mode", if (settings.listMode == "whitelist") "whitelist" else "blacklist")
                     }
                     check(db.update(table, values, "id=1", null) == 1) { "Wi-Fi 设置记录不存在" }
-                    replaceList(db, if (tableExists(db, "network_match_ssids")) "network_match_ssids" else "wifi_match_ssids", settings.ssids)
-                    replaceList(db, if (tableExists(db, "network_match_bssids")) "network_match_bssids" else "wifi_match_bssids", settings.bssids)
+                    replaceBothLists(db, "network_match_ssids", "wifi_match_ssids", settings.ssids)
+                    replaceBothLists(db, "network_match_bssids", "wifi_match_bssids", settings.bssids)
                     db.setTransactionSuccessful()
                 } finally { db.endTransaction() }
                 db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { }
@@ -237,6 +237,16 @@ object DatabaseBootstrap {
 
     private fun hasSettingsRow(db: SQLiteDatabase, table: String): Boolean =
         tableExists(db, table) && db.rawQuery("SELECT 1 FROM $table WHERE id=1 LIMIT 1", null).use { it.moveToFirst() }
+
+    private fun readPreferredList(db: SQLiteDatabase, primary: String, legacy: String): String {
+        val current = readList(db, primary)
+        return if (current.isNotBlank() || !tableExists(db, legacy)) current else readList(db, legacy)
+    }
+
+    private fun replaceBothLists(db: SQLiteDatabase, primary: String, legacy: String, raw: String) {
+        if (tableExists(db, primary)) replaceList(db, primary, raw)
+        if (tableExists(db, legacy) && legacy != primary) replaceList(db, legacy, raw)
+    }
 
     private fun readList(db: SQLiteDatabase, table: String): String {
         if (!tableExists(db, table)) return ""
