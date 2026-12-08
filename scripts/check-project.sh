@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-EXPECTED_UPSTREAM="df5b36c7152a332766fe66657e0a724e2029540f"
+EXPECTED_UPSTREAM="27db7978dbb5ba5e7ba264b198db2a9651c4ae2b"
 [[ "$EXPECTED_UPSTREAM" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid EXPECTED_UPSTREAM SHA" >&2; exit 1; }
 for path in \
   app/src/main/AndroidManifest.xml \
@@ -97,6 +97,8 @@ grep -Fq 'wifi_rule_' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
 grep -Fq 'wifi_trigger_rules' upstream/honk-android/boxproxy/boxctl/src/config.rs
 grep -Fq 'Stop always wins' upstream/honk-android/boxproxy/boxctl/src/monitor/policy.rs
 grep -Fq 'restore_previous_wifi_identity' upstream/honk-android/boxproxy/boxctl/src/monitor/watcher.rs
+grep -Fq 'previous_connected_wifi_snapshot' upstream/honk-android/boxproxy/boxctl/src/monitor/state.rs
+grep -Fq 'wifi_identity_changed' upstream/honk-android/boxproxy/boxctl/src/monitor/watcher.rs
 grep -Fq 'config.source_config_path.as_os_str()' upstream/honk-android/boxproxy/boxctl/src/monitor/watcher.rs
 grep -Fq 'Honk start operation returned without a running core' upstream/honk-android/boxproxy/boxctl/src/monitor/policy.rs
 grep -Fq 'monitor restart' app/src/main/java/com/honk/color/RootRuntime.kt
@@ -108,6 +110,7 @@ if grep -R -n --exclude=check-project.sh 'honk-wifid' app/src/main/java .github/
   exit 1
 fi
 
+grep -Fq 'up ebpf' app/src/main/java/com/honk/color/RootRuntime.kt
 bash -n scripts/check-project.sh scripts/fetch-runtime.sh scripts/build-runtime.sh scripts/verify-apk.sh scripts/build-local.sh
 git diff --check
 echo "Project structure and integration checks passed"

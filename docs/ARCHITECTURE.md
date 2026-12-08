@@ -20,7 +20,7 @@
 | `app/src/main/java/com/honk/color/DatabaseBootstrap.kt` | 安全初始化 boxctl profile、修复共享 schema 兼容字段、启用网络策略 |
 | `app/src/main/java/com/honk/color/service/HonkServiceController.kt` | Mutex 串行化 Root 操作，不创建额外守护进程 |
 | `app/src/main/java/com/honk/color/TrafficMonitor.kt` | 读取本机 Clash API `/traffic` JSON-lines 流，更新首页上下行速率与 60 点趋势 |
-| `upstream/honk-android/` | 固定到个人 Fork 提交 `df5b36c7152a332766fe66657e0a724e2029540f`，包含 Honk Core、BoxProxy Rust 后端、配对 Wi-Fi 规则的 boxctl、boxbpf、Doona 嵌入式资源与源码编译脚本 |
+| `upstream/honk-android/` | 固定到个人 Fork 提交 `27db7978dbb5ba5e7ba264b198db2a9651c4ae2b`，包含 Honk Core、BoxProxy Rust 后端、配对 Wi-Fi 规则的 boxctl、boxbpf、Doona 嵌入式资源与源码编译脚本 |
 | `scripts/` | 编译 Fork 中的 Core/boxctl/boxbpf、暂存 APK assets、校验二进制与工程完整性 |
 | `.github/workflows/` | 手动触发 APK 构建、校验 ARM64 ELF、校验 applicationId、上传 APK 和 SHA256 |
 | `docs/` | 架构、构建、测试与发布说明 |
@@ -35,11 +35,11 @@ App 仓库通过 `upstream/honk-android` 子模块固定引用 `zhongluo3543/hon
 
 - 状态：`boxctl --home ... --core honk --bin-path ... --config ... status`
 - 直接启动：`boxctl --home ... --core honk --bin-path ... --config ... up ebpf`（仅用于不需要 Wi-Fi 自动策略接管的诊断场景）
-- App 手动启动：`boxctl --home ... --core honk --bin-path ... --config ... boot`（先按 Wi-Fi 策略决定是否启动，再确保内置 monitor 运行）
+- App 手动启动：服务控制开启时使用 `boxctl up ebpf` 绕过当前 Wi-Fi 自动动作，再确保 monitor worker 运行；服务控制关闭时使用 `boxctl boot`。手动停止始终调用 `boxctl down`，不会被当前网络状态立即反向覆盖
 - 停止：`boxctl --home ... --core honk --bin-path ... --config ... down`
 - 开机/自动策略：`boxctl --home ... --core honk --bin-path ... --config ... boot`
 
-`boxctl boot` 先按当前 Wi-Fi 状态应用策略，再启动内部 Supervisor worker。worker 启动时会显式继承父进程的 `--home`、`--db`、`--core`、`--bin-path`、`--config` 和 `--mode`，避免后台进程丢失 App 传入的运行时覆盖项。它通过 Route Netlink 监听网络变化，600ms 静默防抖（最多 2 秒），并每秒轮询一次作为 Android 厂商网络事件缺失时的兜底；监听异常时重试；优先用 `cmd wifi status` 识别 Wi-Fi，备用 `getprop`、`ip`、`iw`、`iwconfig`，支持 `wlan` / `swlan`。Wi-Fi 断开时，如果 Android 已清空 SSID/BSSID，Supervisor 从上一次已连接状态恢复网络身份后再匹配断开规则。当前策略由用户在“服务”页配置两组配对规则：规则一为匹配网络断开时启动、连接时停止；规则二为匹配网络断开时停止、连接时启动。每组独立启用/停用并维护 SSID/BSSID 条件。旧版四组规则升级时，以断开侧匹配条件作为对应配对规则的迁移来源。SSID 与 BSSID 同时填写时按 AND 关系匹配；某个条件列表留空表示不限制该维度，两项均为空表示匹配任意网络。同一网络事件同时命中启动和停止规则时，停止优先。App 安装 `/data/adb/service.d/90-honk-only.sh`，开机完成后执行 `boxctl boot`。
+`boxctl boot` 先按当前 Wi-Fi 状态应用策略，再启动内部 Supervisor worker。worker 启动时会显式继承父进程的 `--home`、`--db`、`--core`、`--bin-path`、`--config` 和 `--mode`，避免后台进程丢失 App 传入的运行时覆盖项。它通过 Route Netlink 监听网络变化，600ms 静默防抖（最多 2 秒），并每秒轮询一次作为 Android 厂商网络事件缺失时的兜底；监听异常时重试；优先用 `cmd wifi status` 识别 Wi-Fi，备用 `getprop`、`ip`、`iw`、`iwconfig`，支持 `wlan` / `swlan`。若 Android 直接从 Wi-Fi A 切换到 B 而没有上报中间断开状态，Supervisor 根据上一次已连接快照合成 A 断开，再处理 B 连接；SSID 不变但 BSSID 变化也会识别为 AP 切换。Wi-Fi 断开时，如果 Android 已清空 SSID/BSSID，Supervisor 从上一次已连接状态恢复网络身份后再匹配断开规则。当前策略由用户在“服务”页配置两组配对规则：规则一为匹配网络断开时启动、连接时停止；规则二为匹配网络断开时停止、连接时启动。每组独立启用/停用并维护 SSID/BSSID 条件。旧版四组规则升级时，以断开侧匹配条件作为对应配对规则的迁移来源。SSID 与 BSSID 同时填写时按 AND 关系匹配；某个条件列表留空表示不限制该维度，两项均为空表示匹配任意网络。同一网络事件同时命中启动和停止规则时，停止优先。App 安装 `/data/adb/service.d/90-honk-only.sh`，开机完成后执行 `boxctl boot`。
 
 自动启动与停止统一经过 boxctl 生命周期入口；启动后额外复核 Core PID 是否真实进入运行状态，失败则记录错误并由 Supervisor 后续重试。它沿用 boxctl 已有的 PID 检查、旧进程清理、配置检查、启动存活探测和停止回收流程。App 层串行执行 Root 操作，防止连续点击并发触发服务生命周期。首页只保留手动启停；手动启动走 `boot` 并遵守网络策略，停止走 `down`。`up` 不用于首页按钮，因为它会直接启动 Core，可能在 Wi-Fi 已连接时破坏 Wi-Fi 直连策略。`global.data_dir` 在部署/保存配置后原子统一为 `/data/adb/honk-only/honk/data`，与 boxctl 在 `service/command.rs` 中实际传给 Honk 的 `-d` 参数一致。AsteriskBOX 的模块化 Root 生命周期、状态快照和操作串行化作为设计参考；没有复制其 Sing-box 数据面，也没有把其守护进程与 Honk 的 boxctl 生命周期叠加。
 
