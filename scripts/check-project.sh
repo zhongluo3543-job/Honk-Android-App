@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-EXPECTED_UPSTREAM="c78951745bb4da6975b1232409ed2cc40658f259"
+EXPECTED_UPSTREAM="df5b36c7152a332766fe66657e0a724e2029540f"
 [[ "$EXPECTED_UPSTREAM" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid EXPECTED_UPSTREAM SHA" >&2; exit 1; }
 for path in \
   app/src/main/AndroidManifest.xml \
@@ -82,10 +82,16 @@ grep -Fq 'TrafficMonitor.stream(trafficConfig)' app/src/main/java/com/honk/color
 grep -Fq 'external_controller' app/src/main/java/com/honk/color/TrafficMonitor.kt
 
 grep -Fq 'Wi-Fi 触发规则' app/src/main/java/com/honk/color/MainActivity.kt
-grep -Fq '匹配的 Wi-Fi 连接时启动' app/src/main/java/com/honk/color/MainActivity.kt
-grep -Fq '匹配的 Wi-Fi 连接时停止' app/src/main/java/com/honk/color/MainActivity.kt
-grep -Fq '匹配的 Wi-Fi 断开时启动' app/src/main/java/com/honk/color/MainActivity.kt
-grep -Fq '匹配的 Wi-Fi 断开时停止' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq '匹配的 Wi-Fi 断开时启动 · 连接时停止' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq '匹配的 Wi-Fi 断开时停止 · 连接时启动' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq 'disconnectStartConnectStop' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq 'disconnectStopConnectStart' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq 'previous_connected_wifi_snapshot' upstream/honk-android/boxproxy/boxctl/src/monitor/state.rs
+grep -Fq 'switched_directly' upstream/honk-android/boxproxy/boxctl/src/monitor/watcher.rs
+grep -Fq 'readLogs(source' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq '在浏览器中打开 Doona' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq '手动启动' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq '手动停止' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'WifiTriggerRuleSettings' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
 grep -Fq 'wifi_rule_' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
 grep -Fq 'wifi_trigger_rules' upstream/honk-android/boxproxy/boxctl/src/config.rs

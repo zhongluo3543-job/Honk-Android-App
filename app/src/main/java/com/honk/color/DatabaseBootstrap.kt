@@ -17,10 +17,10 @@ data class WifiTriggerRuleSettings(
 
 data class WifiServiceSettings(
     val enabled: Boolean = false,
-    val connectStart: WifiTriggerRuleSettings = WifiTriggerRuleSettings(),
-    val connectStop: WifiTriggerRuleSettings = WifiTriggerRuleSettings(enabled = true),
-    val disconnectStart: WifiTriggerRuleSettings = WifiTriggerRuleSettings(enabled = true),
-    val disconnectStop: WifiTriggerRuleSettings = WifiTriggerRuleSettings()
+    // Pair 1: matching Wi-Fi disconnect => start; connect => stop.
+    val disconnectStartConnectStop: WifiTriggerRuleSettings = WifiTriggerRuleSettings(enabled = true),
+    // Pair 2: matching Wi-Fi disconnect => stop; connect => start.
+    val disconnectStopConnectStart: WifiTriggerRuleSettings = WifiTriggerRuleSettings()
 )
 
 object DatabaseBootstrap {
@@ -168,10 +168,10 @@ object DatabaseBootstrap {
                 } else {
                     WifiServiceSettings(
                         enabled = enabled,
-                        connectStart = readTriggerRule(db, "connect_start"),
-                        connectStop = readTriggerRule(db, "connect_stop"),
-                        disconnectStart = readTriggerRule(db, "disconnect_start"),
-                        disconnectStop = readTriggerRule(db, "disconnect_stop")
+                        // Older builds stored four independent rules. Use the
+                        // disconnect-side match as the canonical pair match.
+                        disconnectStartConnectStop = readTriggerRule(db, "disconnect_start"),
+                        disconnectStopConnectStart = readTriggerRule(db, "disconnect_stop")
                     )
                 }
                 cleanup(staged)
@@ -187,10 +187,10 @@ object DatabaseBootstrap {
         val staged = stageDatabase(context, home) ?: return RootResult(1, "无法准备 box.db")
         return try {
             val rules = listOf(
-                "connect_start" to settings.connectStart,
-                "connect_stop" to settings.connectStop,
-                "disconnect_start" to settings.disconnectStart,
-                "disconnect_stop" to settings.disconnectStop
+                "disconnect_start" to settings.disconnectStartConnectStop,
+                "connect_stop" to settings.disconnectStartConnectStop,
+                "disconnect_stop" to settings.disconnectStopConnectStart,
+                "connect_start" to settings.disconnectStopConnectStart
             )
             rules.forEach { (name, rule) ->
                 val invalid = splitRuleValues(rule.bssids).firstOrNull {
@@ -236,7 +236,7 @@ object DatabaseBootstrap {
                 chmod 0600 '$home/box.db.wifi-new'
                 mv -f '$home/box.db.wifi-new' '$home/box.db'
                 rm -f '$home/box.db-wal' '$home/box.db-shm'
-                echo '四组 Wi-Fi 触发规则已保存'
+                echo '两组 Wi-Fi 配对触发规则已保存'
             """.trimIndent())
             cleanup(staged)
             commit
@@ -262,10 +262,8 @@ object DatabaseBootstrap {
         val bssids = if (legacy.third) readLegacyMatchList(db, "bssid", "network_match_bssids", "wifi_match_bssids") else ""
         return WifiServiceSettings(
             enabled = enabled,
-            connectStart = WifiTriggerRuleSettings(legacy.first == 1, ssids, bssids),
-            connectStop = WifiTriggerRuleSettings(legacy.first == 0, ssids, bssids),
-            disconnectStart = WifiTriggerRuleSettings(legacy.second == 1, ssids, bssids),
-            disconnectStop = WifiTriggerRuleSettings(legacy.second == 0, ssids, bssids)
+            disconnectStartConnectStop = WifiTriggerRuleSettings(legacy.second == 1, ssids, bssids),
+            disconnectStopConnectStart = WifiTriggerRuleSettings(legacy.second == 0, ssids, bssids)
         )
     }
 

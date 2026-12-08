@@ -194,7 +194,8 @@ object RootRuntime {
     fun status(): RootResult {
         val result = root(
             "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG status && " +
-                "$BOXCTL --home $HOME monitor status"
+                "$BOXCTL --home $HOME monitor status && " +
+                "dumpsys wifi 2>/dev/null | grep -m 2 -E 'SSID:|BSSID:' | sed 's/^/Wi-Fi: /' || true"
         )
         if (!result.ok) return result
         val cleanOutput = result.output.lineSequence().map { line ->
@@ -312,18 +313,144 @@ object RootRuntime {
         return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\n"))
     }
 
-    fun readLogs(): RootResult = root(
-        """
-        found=0
-        for f in '$HOME'/run/*.log '$HOME'/*.log; do
-          [ -f "${'$'}f" ] || continue
-          found=1
-          echo "===== ${'$'}f ====="
-          tail -n 250 "${'$'}f"
-        done
-        if [ "${'$'}found" -eq 0 ]; then echo '暂未找到运行日志'; fi
-        """.trimIndent()
-    )
+    fun readLogs(source: String = "all"): RootResult {
+        val files = when (source) {
+            "core" -> listOf("$HOME/run/honk.log", "$HOME/honk/run/honk.log")
+            "service" -> listOf("$HOME/run/service.log", "$HOME/honk/run/service.log")
+            "monitor" -> listOf("$HOME/run/monitor.log", "$HOME/run/network-monitor.log")
+            "boot" -> listOf("$HOME/run/boot.log")
+            else -> listOf("$HOME/run/honk.log", "$HOME/run/service.log", "$HOME/run/boot.log", "$HOME/honk/run/honk.log", "$HOME/honk/run/service.log")
+        }
+        val paths = files.joinToString(" ") { q(it) }
+        return root(
+            """
+            found=0
+            for f in $paths; do
+              [ -f "${'
+
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}f" ] || continue
+              found=1
+              echo "===== ${'
+
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}f ====="
+              tail -n 300 "${'
+
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}f"
+            done
+            if [ "${'
+
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}found" -eq 0 ]; then echo '所选日志暂不可用'; fi
+            """.trimIndent()
+        )
+    }
 
     private fun copyAsset(context: Context, assetName: String, target: File) {
         val temporary = File(target.parentFile, target.name + ".new")

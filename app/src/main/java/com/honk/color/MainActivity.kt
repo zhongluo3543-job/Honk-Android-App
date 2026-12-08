@@ -2,6 +2,7 @@ package com.honk.color
 
 import android.os.Bundle
 import android.net.Uri
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +59,7 @@ private fun HonkApp() {
     var busy by remember { mutableStateOf(false) }
     var config by remember { mutableStateOf("") }
     var logs by remember { mutableStateOf("日志尚未读取") }
+    var logSource by rememberSaveable { mutableStateOf("all") }
     var wifiSettings by remember { mutableStateOf(WifiServiceSettings()) }
     var wifiSaving by remember { mutableStateOf(false) }
     var validation by remember { mutableStateOf("尚未校检") }
@@ -134,6 +136,12 @@ private fun HonkApp() {
         wifiSettings = wifi.second
         if (!wifi.first.ok) message = wifi.first.output
         busy = false
+    }
+
+    LaunchedEffect(tab, logSource) {
+        if (tab == 4) {
+            logs = withContext(Dispatchers.IO) { HonkServiceController.readLogs(logSource).output }
+        }
     }
 
     LaunchedEffect(trafficConfig) {
@@ -217,12 +225,29 @@ private fun HonkApp() {
                             wifiSaving = true
                             val saved = withContext(Dispatchers.IO) { HonkServiceController.saveWifiSettings(wifiSettings) }
                             message = saved.output
-                            if (saved.ok) {
-                                status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
-                            }
+                            if (saved.ok) status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
                             wifiSaving = false
                         }
-                    }
+                    },
+                    onStart = {
+                        scope.launch {
+                            busy = true
+                            val result = withContext(Dispatchers.IO) { HonkServiceController.start() }
+                            message = result.output
+                            status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
+                            busy = false
+                        }
+                    },
+                    onStop = {
+                        scope.launch {
+                            busy = true
+                            val result = withContext(Dispatchers.IO) { HonkServiceController.stop() }
+                            message = result.output
+                            status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
+                            busy = false
+                        }
+                    },
+                    busy = busy
                 )
                 2 -> ConfigPage(
                     Modifier.padding(padding),
@@ -274,11 +299,13 @@ private fun HonkApp() {
                 3 -> DoonaPage(Modifier.padding(padding))
                 else -> LogsPage(
                     Modifier.padding(padding),
-                    logs,
+                    logs = logs,
+                    source = logSource,
+                    onSourceChange = { logSource = it },
                     onRefresh = {
                         scope.launch {
                             busy = true
-                            logs = withContext(Dispatchers.IO) { HonkServiceController.readLogs().output }
+                            logs = withContext(Dispatchers.IO) { HonkServiceController.readLogs(logSource).output }
                             busy = false
                         }
                     }
@@ -451,7 +478,10 @@ private fun ServicePage(
     saving: Boolean,
     onRefresh: () -> Unit,
     onChange: (WifiServiceSettings) -> Unit,
-    onSave: () -> Unit
+    onSave: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    busy: Boolean
 ) {
     val running = status.contains("Status: core", ignoreCase = true) ||
         status.contains("RUNNING", ignoreCase = true) ||
@@ -488,6 +518,10 @@ private fun ServicePage(
                     IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "刷新核心状态") }
                 }
                 Text("策略开关: ${if (settings.enabled) "已启用" else "已禁用"}", color = Ink, fontSize = 13.sp)
+                val monitorLine = status.lineSequence().firstOrNull { it.contains("network monitor", true) }
+                Text("Wi-Fi 监控: " + (monitorLine?.substringAfter(":")?.trim() ?: "状态未知"), color = Muted, fontSize = 12.sp)
+                val wifiLines = status.lineSequence().filter { it.startsWith("Wi-Fi:", true) }.take(2).toList()
+                Text(if (wifiLines.isEmpty()) "当前网络: 未获取到 Wi-Fi 信息" else wifiLines.joinToString("\n"), color = Muted, fontSize = 11.sp)
                 HorizontalDivider(color = Soft)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -503,30 +537,28 @@ private fun ServicePage(
         }
 
         Text("Wi-Fi 触发规则", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-        Text("每组规则独立生效。SSID 与 BSSID 同时填写时必须同时匹配；单项留空表示不限制该项，两项都留空表示匹配任意网络。", color = Muted, fontSize = 11.sp)
+        Text("两条配对规则独立生效。SSID 与 BSSID 同时填写时必须同时匹配；单项留空表示不限制该项，两项都留空表示匹配任意网络。", color = Muted, fontSize = 11.sp)
 
         WifiTriggerRuleEditor(
-            title = "匹配的 Wi-Fi 连接时启动",
-            rule = settings.connectStart,
-            onChange = { onChange(settings.copy(connectStart = it)) }
+            title = "匹配的 Wi-Fi 断开时启动 · 连接时停止",
+            rule = settings.disconnectStartConnectStop,
+            onChange = { onChange(settings.copy(disconnectStartConnectStop = it)) }
         )
         WifiTriggerRuleEditor(
-            title = "匹配的 Wi-Fi 连接时停止",
-            rule = settings.connectStop,
-            onChange = { onChange(settings.copy(connectStop = it)) }
-        )
-        WifiTriggerRuleEditor(
-            title = "匹配的 Wi-Fi 断开时启动",
-            rule = settings.disconnectStart,
-            onChange = { onChange(settings.copy(disconnectStart = it)) }
-        )
-        WifiTriggerRuleEditor(
-            title = "匹配的 Wi-Fi 断开时停止",
-            rule = settings.disconnectStop,
-            onChange = { onChange(settings.copy(disconnectStop = it)) }
+            title = "匹配的 Wi-Fi 断开时停止 · 连接时启动",
+            rule = settings.disconnectStopConnectStart,
+            onChange = { onChange(settings.copy(disconnectStopConnectStart = it)) }
         )
 
-        Text("冲突处理：同一事件同时命中启动和停止规则时，停止优先。", color = Muted, fontSize = 11.sp)
+        Text("同一网络事件同时命中两条规则时，停止优先。Wi-Fi A 直接切换到 B 时，先执行 A 断开规则，再执行 B 连接规则。", color = Muted, fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = onStart, enabled = !busy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(5.dp)); Text("手动启动")
+            }
+            OutlinedButton(onClick = onStop, enabled = !busy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(5.dp)); Text("手动停止")
+            }
+        }
         Button(
             onClick = onSave,
             enabled = !saving,
@@ -661,6 +693,7 @@ private fun ConfigPage(
 
 @Composable
 private fun DoonaPage(modifier: Modifier) {
+    val context = LocalContext.current
     Column(modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
@@ -670,7 +703,10 @@ private fun DoonaPage(modifier: Modifier) {
                 Text("Doona 面板", fontSize = 23.sp, fontWeight = FontWeight.SemiBold, color = Ink)
                 Text("内置 Honk Native UI · 127.0.0.1:9527", color = Muted, fontSize = 11.sp)
             }
-            Icon(Icons.Rounded.OpenInNew, null, tint = Blue)
+            IconButton(onClick = {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:9527/ui/"))
+                runCatching { context.startActivity(intent) }
+            }) { Icon(Icons.Rounded.OpenInNew, "在浏览器中打开 Doona", tint = Blue) }
         }
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -689,12 +725,26 @@ private fun DoonaPage(modifier: Modifier) {
 }
 
 @Composable
-private fun LogsPage(modifier: Modifier, logs: String, onRefresh: () -> Unit) {
+private fun LogsPage(
+    modifier: Modifier,
+    logs: String,
+    source: String,
+    onSourceChange: (String) -> Unit,
+    onRefresh: () -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val sources = listOf("all" to "全部日志", "core" to "Core 日志", "service" to "服务日志", "monitor" to "监控日志", "boot" to "启动日志")
     Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("运行日志", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                Text("honk.log / service.log", color = Muted, fontSize = 11.sp)
+                Text(sources.firstOrNull { it.first == source }?.second ?: "全部日志", color = Muted, fontSize = 11.sp)
+            }
+            Box {
+                TextButton(onClick = { expanded = true }) { Text(sources.firstOrNull { it.first == source }?.second ?: "选择日志") }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    sources.forEach { (key, title) -> DropdownMenuItem(text = { Text(title) }, onClick = { onSourceChange(key); expanded = false }) }
+                }
             }
             IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "刷新日志") }
         }
