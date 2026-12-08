@@ -248,6 +248,12 @@ object RootRuntime {
         }
     }
 
+    fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> =
+        DatabaseBootstrap.readWifiSettings(appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings()), HOME)
+
+    fun saveWifiSettings(settings: WifiServiceSettings): RootResult =
+        DatabaseBootstrap.saveWifiSettings(appContext ?: return RootResult(1, "应用运行环境尚未初始化"), HOME, settings)
+
     fun readLogs(): RootResult = root(
         """
         found=0
