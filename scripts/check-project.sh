@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-EXPECTED_UPSTREAM="90a790a7c333708e168ac4e5c4b48628ee4f6317"
+EXPECTED_UPSTREAM="c63ee2e6a87d8efd8080a3644d71272104d81472"
 for path in \
   app/src/main/AndroidManifest.xml \
   app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml \
@@ -67,10 +67,10 @@ grep -Fq ' down' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'settings.javaScriptEnabled = true' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'http://127.0.0.1:9527/ui/' app/src/main/java/com/honk/color/MainActivity.kt
 
-if grep -Eiq 'SSID|BSSID|Wi.?Fi[[:space:]_-]*match|network.match' app/src/main/java/com/honk/color/MainActivity.kt; then
-  echo "Removed Wi-Fi matching UI/logic has reappeared" >&2
-  exit 1
-fi
+grep -Fq 'Wi-Fi 自动服务控制' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq 'SSID / BSSID 网络匹配' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq 'WifiServiceSettings' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq 'monitor restart' app/src/main/java/com/honk/color/RootRuntime.kt
 if grep -R -n --exclude=check-project.sh 'honk-wifid' app/src/main/java .github/workflows scripts; then
   echo "Legacy honk-wifid binary reference found in the active app/build pipeline" >&2
   exit 1
