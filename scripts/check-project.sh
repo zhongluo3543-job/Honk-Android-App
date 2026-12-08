@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-EXPECTED_UPSTREAM="a257807f1d7020fdb5077f0a5b14469767b3bc38"
+EXPECTED_UPSTREAM="b4c84f98788e63ca4c1da945be9cb6419810c766"
 for path in \
   app/src/main/AndroidManifest.xml \
   app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml \
