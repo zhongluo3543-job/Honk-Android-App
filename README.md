@@ -7,10 +7,10 @@ Android 端 Honk Root 控制应用，包名固定为 `com.honk.color`。
 - APK 内置从个人维护的 Honk Fork 源码编译的 ARM64 Honk Core、boxctl 和 boxbpf。
 - 首次启动部署到 `/data/adb/honk-only`，原子更新二进制，不覆盖已有配置。
 - 使用 boxctl 统一管理状态、启动、停止，避免 App 直接 fork 多个 Core。
-- 配置编辑、保存前备份、运行日志。
+- DAE 配置文件导入/导出、可编辑文本、调用 Honk Core 校检；校检失败不覆盖当前配置。\n- 首页核心状态默认折叠并简化显示；实时流量趋势通过本机 Clash API `/traffic` 更新。\n- 运行日志。
 - Doona 使用 Honk Core 内嵌 Native UI：`http://127.0.0.1:9527/ui/`。
 - 不提供 Wi-Fi 匹配/共享网络 UI，不修改 Android Private DNS。
-- Material 3 Compose 简约界面与圆滑流量图表组件。
+- Material 3 Compose 简约界面与实时上下行流量图表。
 
 ## 工程结构
 
