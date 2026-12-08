@@ -21,6 +21,11 @@ object HonkServiceController {
     suspend fun readConfig(): RootResult = execute { RootRuntime.readConfig() }
     suspend fun saveConfig(content: String): RootResult = execute { RootRuntime.saveConfig(content) }
     suspend fun readLogs(): RootResult = execute { RootRuntime.readLogs() }
+    suspend fun readWifiSettings(): Pair<RootResult, com.honk.color.WifiServiceSettings> =
+        operationMutex.withLock { withContext(Dispatchers.IO) { RootRuntime.readWifiSettings() } }
+
+    suspend fun saveWifiSettings(settings: com.honk.color.WifiServiceSettings): RootResult =
+        execute { RootRuntime.saveWifiSettings(settings) }
 
     private suspend fun execute(operation: () -> RootResult): RootResult =
         operationMutex.withLock {
