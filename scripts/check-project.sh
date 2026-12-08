@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-EXPECTED_UPSTREAM="aa6738a4ef50d64d6ea678e0a350fcda36ddf6ed"
+EXPECTED_UPSTREAM="9f5c4fc47b91e52f0b81dc9a1a8af1f4e8dbcf33"
 [[ "$EXPECTED_UPSTREAM" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid EXPECTED_UPSTREAM SHA" >&2; exit 1; }
 for path in \
   app/src/main/AndroidManifest.xml \
@@ -90,6 +90,9 @@ grep -Fq 'WifiTriggerRuleSettings' app/src/main/java/com/honk/color/DatabaseBoot
 grep -Fq 'wifi_rule_' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
 grep -Fq 'wifi_trigger_rules' upstream/honk-android/boxproxy/boxctl/src/config.rs
 grep -Fq 'Stop always wins' upstream/honk-android/boxproxy/boxctl/src/monitor/policy.rs
+grep -Fq 'restore_previous_wifi_identity' upstream/honk-android/boxproxy/boxctl/src/monitor/watcher.rs
+grep -Fq 'config.source_config_path.as_os_str()' upstream/honk-android/boxproxy/boxctl/src/monitor/watcher.rs
+grep -Fq 'Honk start operation returned without a running core' upstream/honk-android/boxproxy/boxctl/src/monitor/policy.rs
 grep -Fq 'monitor restart' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq "raw.split(',', '\n', '\r')" app/src/main/java/com/honk/color/DatabaseBootstrap.kt
 grep -Fq 'return values.joinToString("\n")' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
