@@ -207,6 +207,7 @@ private fun HonkApp() {
                 )
                 1 -> ServicePage(
                     Modifier.padding(padding),
+                    status,
                     wifiSettings,
                     wifiSaving,
                     onChange = { wifiSettings = it },
@@ -441,87 +442,133 @@ private fun TrafficChart(modifier: Modifier, samples: List<TrafficPoint>) {
 @Composable
 private fun ServicePage(
     modifier: Modifier,
+    status: String,
     settings: WifiServiceSettings,
     saving: Boolean,
     onChange: (WifiServiceSettings) -> Unit,
     onSave: () -> Unit
 ) {
+    val running = status.contains("Status: core", ignoreCase = true) ||
+        status.contains("RUNNING", ignoreCase = true) ||
+        status.contains("运行中")
+    val stopped = status.contains("not running", ignoreCase = true) ||
+        status.contains("stopped", ignoreCase = true) ||
+        status.contains("已停止") ||
+        status.contains("未运行")
+    val coreState = when {
+        running -> "Honk 核心运行中"
+        stopped -> "Honk 核心已停止"
+        else -> "Honk 核心状态未知"
+    }
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Spacer(Modifier.height(10.dp))
         Text("服务控制", fontSize = 25.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-        Text("设置 Wi-Fi 连接状态变化时，由 boxctl 自动执行的服务动作。", color = Muted, fontSize = 12.sp)
-        WifiServiceControlCard(settings, saving, onChange, onSave)
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("当前状态", color = Muted, fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = if (running) Color(0xFFE7F5EF) else Soft) {
+                        Icon(
+                            if (running) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
+                            null,
+                            tint = if (running) Color(0xFF159B72) else Muted,
+                            modifier = Modifier.padding(9.dp).size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(coreState, color = Ink, fontWeight = FontWeight.SemiBold)
+                }
+                Text("策略开关: ${if (settings.enabled) "已启用" else "已禁用"}", color = Ink, fontSize = 13.sp)
+                HorizontalDivider(color = Soft)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("启用服务控制", color = Ink, fontWeight = FontWeight.SemiBold)
+                        Text("关闭后不再根据 Wi-Fi 变化自动启停，手动控制不受影响", color = Muted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = settings.enabled,
+                        onCheckedChange = { onChange(settings.copy(enabled = it)) }
+                    )
+                }
+            }
+        }
+
+        Text("Wi-Fi 触发规则", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+        Text("每组规则独立生效。SSID 与 BSSID 同时填写时必须同时匹配；留空表示匹配任意网络。", color = Muted, fontSize = 11.sp)
+
+        WifiTriggerRuleEditor(
+            title = "匹配的 Wi-Fi 连接时启动",
+            rule = settings.connectStart,
+            onChange = { onChange(settings.copy(connectStart = it)) }
+        )
+        WifiTriggerRuleEditor(
+            title = "匹配的 Wi-Fi 连接时停止",
+            rule = settings.connectStop,
+            onChange = { onChange(settings.copy(connectStop = it)) }
+        )
+        WifiTriggerRuleEditor(
+            title = "匹配的 Wi-Fi 断开时启动",
+            rule = settings.disconnectStart,
+            onChange = { onChange(settings.copy(disconnectStart = it)) }
+        )
+        WifiTriggerRuleEditor(
+            title = "匹配的 Wi-Fi 断开时停止",
+            rule = settings.disconnectStop,
+            onChange = { onChange(settings.copy(disconnectStop = it)) }
+        )
+
+        Text("冲突处理：同一事件同时命中启动和停止规则时，停止优先。", color = Muted, fontSize = 11.sp)
+        Button(
+            onClick = onSave,
+            enabled = !saving,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Rounded.Save, null)
+            Spacer(Modifier.width(6.dp))
+            Text(if (saving) "正在保存…" else "保存服务控制规则")
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun WifiServiceControlCard(
-    settings: WifiServiceSettings,
-    saving: Boolean,
-    onChange: (WifiServiceSettings) -> Unit,
-    onSave: () -> Unit
+private fun WifiTriggerRuleEditor(
+    title: String,
+    rule: WifiTriggerRuleSettings,
+    onChange: (WifiTriggerRuleSettings) -> Unit
 ) {
-    val choices = listOf(-1 to "不操作", 1 to "启动", 0 to "停止")
-    Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Wi-Fi 自动服务控制", fontWeight = FontWeight.SemiBold, color = Ink)
-                    Text("由 boxctl 网络监控执行；关闭总开关不影响手动启停", color = Muted, fontSize = 11.sp)
-                }
-                Switch(checked = settings.enabled, onCheckedChange = { onChange(settings.copy(enabled = it)) })
-            }
-            HorizontalDivider(color = Soft)
-            Text("Wi-Fi 连接时", color = Ink, fontWeight = FontWeight.Medium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                choices.forEach { (value, label) ->
-                    FilterChip(selected = settings.onConnect == value, onClick = { onChange(settings.copy(onConnect = value)) }, label = { Text(label) })
-                }
-            }
-            Text("Wi-Fi 断开时", color = Ink, fontWeight = FontWeight.Medium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                choices.forEach { (value, label) ->
-                    FilterChip(selected = settings.onDisconnect == value, onClick = { onChange(settings.copy(onDisconnect = value)) }, label = { Text(label) })
-                }
-            }
-            HorizontalDivider(color = Soft)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("SSID / BSSID 网络匹配", color = Ink, fontWeight = FontWeight.Medium)
-                    Text("启用后按名单匹配结果决定连接时的动作", color = Muted, fontSize = 11.sp)
-                }
-                Switch(checked = settings.matchEnabled, onCheckedChange = { onChange(settings.copy(matchEnabled = it)) })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = settings.listMode == "whitelist", onClick = { onChange(settings.copy(listMode = "whitelist")) }, label = { Text("白名单") })
-                FilterChip(selected = settings.listMode != "whitelist", onClick = { onChange(settings.copy(listMode = "blacklist")) }, label = { Text("黑名单") })
+                Text(title, color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Switch(checked = rule.enabled, onCheckedChange = { onChange(rule.copy(enabled = it)) })
             }
             OutlinedTextField(
-                value = settings.ssids,
-                onValueChange = { onChange(settings.copy(ssids = it)) },
+                value = rule.ssids,
+                onValueChange = { onChange(rule.copy(ssids = it)) },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("SSID（每行一个）") },
-                placeholder = { Text("Home Wi-Fi") },
-                minLines = 2,
+                label = { Text("SSID 列表") },
+                placeholder = { Text("test, Home Wi-Fi") },
+                supportingText = { Text("多个值用英文逗号分隔；留空表示匹配任意网络。") },
+                minLines = 1,
+                maxLines = 3,
                 textStyle = MaterialTheme.typography.bodySmall
             )
             OutlinedTextField(
-                value = settings.bssids,
-                onValueChange = { onChange(settings.copy(bssids = it)) },
+                value = rule.bssids,
+                onValueChange = { onChange(rule.copy(bssids = it)) },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("BSSID（每行一个）") },
-                placeholder = { Text("AA:BB:CC:DD:EE:FF") },
-                minLines = 2,
+                label = { Text("BSSID 列表") },
+                placeholder = { Text("AA:BB:CC:DD:EE:FF, 11:22:33:44:55:66") },
+                supportingText = { Text("多个值用英文逗号分隔；留空表示不限制 BSSID。") },
+                minLines = 1,
+                maxLines = 3,
                 textStyle = MaterialTheme.typography.bodySmall
             )
-            Button(onClick = onSave, enabled = !saving, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Rounded.Save, null)
-                Spacer(Modifier.width(6.dp))
-                Text(if (saving) "正在保存…" else "保存 Wi-Fi 服务控制")
-            }
         }
     }
 }
