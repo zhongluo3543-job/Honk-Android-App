@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-EXPECTED_UPSTREAM="27db7978dbb5ba5e7ba264b198db2a9651c4ae2b"
+EXPECTED_UPSTREAM="ab75d798ab75e05e2914af70688f558d8b0a9513"
 [[ "$EXPECTED_UPSTREAM" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid EXPECTED_UPSTREAM SHA" >&2; exit 1; }
 for path in \
   app/src/main/AndroidManifest.xml \
@@ -111,6 +111,8 @@ if grep -R -n --exclude=check-project.sh 'honk-wifid' app/src/main/java .github/
 fi
 
 grep -Fq 'up ebpf' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'record_manual_override_state' upstream/honk-android/boxproxy/boxctl/src/control.rs
+grep -Fq 'record_manual_override_state' upstream/honk-android/boxproxy/boxctl/src/monitor.rs
 bash -n scripts/check-project.sh scripts/fetch-runtime.sh scripts/build-runtime.sh scripts/verify-apk.sh scripts/build-local.sh
 git diff --check
 echo "Project structure and integration checks passed"

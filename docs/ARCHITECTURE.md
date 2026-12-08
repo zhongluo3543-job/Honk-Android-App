@@ -20,7 +20,7 @@
 | `app/src/main/java/com/honk/color/DatabaseBootstrap.kt` | 安全初始化 boxctl profile、修复共享 schema 兼容字段、启用网络策略 |
 | `app/src/main/java/com/honk/color/service/HonkServiceController.kt` | Mutex 串行化 Root 操作，不创建额外守护进程 |
 | `app/src/main/java/com/honk/color/TrafficMonitor.kt` | 读取本机 Clash API `/traffic` JSON-lines 流，更新首页上下行速率与 60 点趋势 |
-| `upstream/honk-android/` | 固定到个人 Fork 提交 `27db7978dbb5ba5e7ba264b198db2a9651c4ae2b`，包含 Honk Core、BoxProxy Rust 后端、配对 Wi-Fi 规则的 boxctl、boxbpf、Doona 嵌入式资源与源码编译脚本 |
+| `upstream/honk-android/` | 固定到个人 Fork 提交 `ab75d798ab75e05e2914af70688f558d8b0a9513`，包含 Honk Core、BoxProxy Rust 后端、配对 Wi-Fi 规则的 boxctl、boxbpf、Doona 嵌入式资源与源码编译脚本 |
 | `scripts/` | 编译 Fork 中的 Core/boxctl/boxbpf、暂存 APK assets、校验二进制与工程完整性 |
 | `.github/workflows/` | 手动触发 APK 构建、校验 ARM64 ELF、校验 applicationId、上传 APK 和 SHA256 |
 | `docs/` | 架构、构建、测试与发布说明 |
