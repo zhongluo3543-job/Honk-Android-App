@@ -282,7 +282,11 @@ private fun HonkApp() {
                     validating = validating,
                     dirty = configDirty,
                     showPostUpdateImport = showPostUpdateImport,
-                    onDismissPostUpdateImport = {\n                        showPostUpdateImport = false\n                        context.getSharedPreferences("honk_app_update", android.content.Context.MODE_PRIVATE)\n                            .edit().putBoolean("post_update_import_pending", false).apply()\n                    },
+                    onDismissPostUpdateImport = {
+                        showPostUpdateImport = false
+                        context.getSharedPreferences("honk_app_update", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean("post_update_import_pending", false).apply()
+                    },
                     onPostUpdateImport = { importConfigLauncher.launch(arrayOf("*/*")) },
                     onConfigChange = { config = it; configDirty = true },
                     onImport = { importConfigLauncher.launch(arrayOf("*/*")) },
