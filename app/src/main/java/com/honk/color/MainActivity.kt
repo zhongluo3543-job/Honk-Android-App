@@ -103,6 +103,7 @@ private fun HonkApp() {
         if (uri != null) {
             scope.launch {
                 busy = true
+                message = "正在读取并校验本地 Core 运行包…"
                 try {
                     val imported = withContext(Dispatchers.IO) {
                         context.contentResolver.openInputStream(uri)?.use {
@@ -129,6 +130,7 @@ private fun HonkApp() {
     fun importLatestRuntime() {
         scope.launch {
             busy = true
+            message = "正在连接 Core Release 并下载运行文件…"
             try {
                 val downloaded = withContext(Dispatchers.IO) {
                     RuntimeImportManager.importLatest(context)
@@ -499,7 +501,7 @@ private fun HomePage(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            InfoTile("核心", "ARM64 内置", Icons.Rounded.Memory, Modifier.weight(1f))
+            InfoTile("Core", "安装后导入", Icons.Rounded.Memory, Modifier.weight(1f))
             InfoTile("管理面板", "Doona 内置", Icons.Rounded.Dashboard, Modifier.weight(1f))
         }
         Spacer(Modifier.height(8.dp))
