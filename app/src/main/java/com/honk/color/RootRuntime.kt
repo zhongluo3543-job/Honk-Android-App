@@ -121,49 +121,6 @@ object RootRuntime {
         )
     }
 
-    /**
-     * Retire only a legacy process launched with this app's old honk-core argv[0].
-     * Other Honk installations are left untouched.
-     */
-    private fun stopLegacyCore(): RootResult {
-        val corePath = q(CORE)
-        val d = '$'
-        return root(
-            """
-            set -eu
-            found=0
-            for proc in /proc/[0-9]*; do
-              [ -r "${d}proc/cmdline" ] || continue
-              pid="${d}{proc##*/}"
-              first="${d}(tr '\000' '\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
-              [ "${d}first" = $corePath ] || continue
-              found=1
-              echo "Stopping previous Honk process ${d}pid"
-              kill -TERM "${d}pid" 2>/dev/null || true
-              n=0
-              while [ "${d}n" -lt 30 ]; do
-                [ -d "${d}proc" ] || break
-                current="${d}(tr '\000' '\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
-                [ "${d}current" = $corePath ] || break
-                sleep 0.1
-                n=${d}((n + 1))
-              done
-              if [ -d "${d}proc" ]; then
-                current="${d}(tr '\000' '\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
-                if [ "${d}current" = $corePath ]; then
-                  kill -KILL "${d}pid" 2>/dev/null || true
-                  sleep 0.1
-                  current="${d}(tr '\000' '\n' < "${d}proc/cmdline" 2>/dev/null | head -n 1 || true)"
-                  [ "${d}current" != $corePath ] || { echo '无法安全停止旧 Honk Core 进程'; exit 1; }
-                fi
-              fi
-              echo 'legacy_core_stopped=yes'
-            done
-            if [ "${d}found" -eq 0 ]; then echo 'legacy_core_stopped=no'; fi
-            """.trimIndent()
-        )
-    }
-
     private fun installBootService(): RootResult = root(
         """
         set -eu
