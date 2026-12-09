@@ -130,9 +130,13 @@ private fun HonkApp() {
         @Suppress("DEPRECATION")
         val currentVersionCode = packageInfo.versionCode.toLong()
         val previousVersionCode = updatePrefs.getLong("last_version_code", 0L)
-        showPostUpdateImport = (previousVersionCode > 0L && currentVersionCode > previousVersionCode) ||
+        val updateDetected = (previousVersionCode > 0L && currentVersionCode > previousVersionCode) ||
             (previousVersionCode == 0L && packageInfo.firstInstallTime < packageInfo.lastUpdateTime)
-        updatePrefs.edit().putLong("last_version_code", currentVersionCode).apply()
+        showPostUpdateImport = updatePrefs.getBoolean("post_update_import_pending", false) || updateDetected
+        updatePrefs.edit()
+            .putLong("last_version_code", currentVersionCode)
+            .putBoolean("post_update_import_pending", showPostUpdateImport)
+            .apply()
         busy = true
         val result = withContext(Dispatchers.IO) {
             val installed = HonkServiceController.installRuntime()
@@ -278,7 +282,7 @@ private fun HonkApp() {
                     validating = validating,
                     dirty = configDirty,
                     showPostUpdateImport = showPostUpdateImport,
-                    onDismissPostUpdateImport = { showPostUpdateImport = false },
+                    onDismissPostUpdateImport = {\n                        showPostUpdateImport = false\n                        context.getSharedPreferences("honk_app_update", android.content.Context.MODE_PRIVATE)\n                            .edit().putBoolean("post_update_import_pending", false).apply()\n                    },
                     onPostUpdateImport = { importConfigLauncher.launch(arrayOf("*/*")) },
                     onConfigChange = { config = it; configDirty = true },
                     onImport = { importConfigLauncher.launch(arrayOf("*/*")) },
