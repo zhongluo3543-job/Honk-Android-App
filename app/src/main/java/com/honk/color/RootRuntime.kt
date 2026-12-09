@@ -91,16 +91,12 @@ object RootRuntime {
         if (!database.ok) return database
         val bootService = installBootService()
         if (!bootService.ok) return bootService
-        // Opening the UI must never start honk-core. If automatic Wi-Fi control
-        // is enabled, only ensure its background supervisor is alive.
-        val supervisor = if (DatabaseBootstrap.readWifiSettings(context, HOME).second.enabled) {
-            root("'$BOXCTL' --home '$HOME' monitor restart")
-        } else {
-            RootResult(0, "服务控制未启用；未启动核心或 Wi-Fi 监控")
-        }
+        // Opening the UI is read/deploy-only: do not start Core or reconcile
+        // Wi-Fi policy here. The supervisor starts when rules are saved or at boot.
         return RootResult(
-            supervisor.code,
-            listOf(deployed.output, dataDirMigration.output, database.output, bootService.output, supervisor.output)
+            0,
+            listOf(deployed.output, dataDirMigration.output, database.output, bootService.output,
+                "应用初始化未启动 Honk Core，也未触发 Wi-Fi 自动规则")
                 .filter { it.isNotBlank() }.joinToString("\n")
         )
     }
