@@ -42,10 +42,7 @@ object RootRuntime {
                 Regex("data_dir\\s*:\\s*.*"),
                 "data_dir: '$DATA_DIR'"
             )
-            val normalizedTemplate = File(context.cacheDir, "config.example.normalized.dae")
-            normalizedTemplate.writeText(template)
-            // Keep the imported, checksum-verified bundle untouched in app-private storage.
-            // The root deployment below only reads from these verified files.
+            // Normalize only the template copy used for first-time initialization.
             config.writeText(template)
         } catch (error: Exception) {
             return RootResult(1, "Core 运行文件不可用：" + (error.message ?: "unknown"))
