@@ -60,7 +60,7 @@ App 仓库通过 `upstream/honk-android` 子模块固定引用 `zhongluo3543/hon
     └── *.log
 ```
 
-首次启动部署运行文件时仅在 `config.dae` 不存在时安装示例配置；之后更新 App 不覆盖用户配置。boxctl 的常规启动命令可通过 `--config` 指向根目录配置，但内置 Wi-Fi monitor 按数据库 `config_name` 在 `$HOME/honk/` 下查找源配置，因此部署时创建 `honk/config.dae -> ../config.dae` 软链接，统一指向唯一配置文件。若发现旧的实体文件，会先保留为 `config.dae.legacy.bak`。保存配置前保留一份 `config.dae.bak`。二进制通过临时文件 + rename 原子替换。升级时会检查 `/proc/*/cmdline`，只停止 argv[0] 精确指向本模块旧路径 `/data/adb/honk-only/bin/honk-core` 的进程；不会触碰旧 Honk4Magisk 目录或其他 Honk 实例。App 打开时不再调用 `boxctl down` 或 `boxctl boot`，也不扫描并终止已有 Core；仅在服务控制开启时执行 `boxctl monitor restart`，由后台监控在后续 Wi-Fi 事件触发规则。设备重启时的开机脚本仍按既定策略执行 `boxctl boot`。
+首次启动部署运行文件时仅在 `config.dae` 不存在时安装示例配置；之后更新 App 不覆盖用户配置。boxctl 的常规启动命令可通过 `--config` 指向根目录配置，但内置 Wi-Fi monitor 按数据库 `config_name` 在 `$HOME/honk/` 下查找源配置，因此部署时创建 `honk/config.dae -> ../config.dae` 软链接，统一指向唯一配置文件。若发现旧的实体文件，会先保留为 `config.dae.legacy.bak`。保存配置前保留一份 `config.dae.bak`。二进制通过临时文件 + rename 原子替换。升级部署不会扫描或终止正在运行的 Core；不会触碰旧 Honk4Magisk 目录或其他 Honk 实例。App 打开时不再调用 `boxctl down` 或 `boxctl boot`，也不扫描并终止已有 Core；仅在服务控制开启时执行 `boxctl monitor restart`，由后台监控在后续 Wi-Fi 事件触发规则。设备重启时的开机脚本仍按既定策略执行 `boxctl boot`。
 
 
 ## 首次数据库初始化
