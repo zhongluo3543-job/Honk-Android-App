@@ -20,7 +20,7 @@
 | `app/src/main/java/com/honk/color/DatabaseBootstrap.kt` | 安全初始化 boxctl profile、修复共享 schema 兼容字段、启用网络策略 |
 | `app/src/main/java/com/honk/color/service/HonkServiceController.kt` | Mutex 串行化 Root 操作，不创建额外守护进程 |
 | `app/src/main/java/com/honk/color/TrafficMonitor.kt` | 读取本机 Clash API `/traffic` JSON-lines 流，更新首页上下行速率与 60 点趋势 |
-| `upstream/honk-android/` | 固定到个人 Fork 提交 `ab75d798ab75e05e2914af70688f558d8b0a9513`，包含 Honk Core、BoxProxy Rust 后端、配对 Wi-Fi 规则的 boxctl、boxbpf、Doona 嵌入式资源与源码编译脚本 |
+| `upstream/honk-android/` | 固定到个人 Fork 提交 `02743802e1f11b477cdc80e59452c4239914fc98`，包含 Honk Core、BoxProxy Rust 后端、配对 Wi-Fi 规则的 boxctl、boxbpf、Doona 嵌入式资源与源码编译脚本 |
 | `scripts/` | 编译 Fork 中的 Core/boxctl/boxbpf、暂存 APK assets、校验二进制与工程完整性 |
 | `.github/workflows/` | 手动触发 APK 构建、校验 ARM64 ELF、校验 applicationId、上传 APK 和 SHA256 |
 | `docs/` | 架构、构建、测试与发布说明 |
@@ -60,7 +60,7 @@ App 仓库通过 `upstream/honk-android` 子模块固定引用 `zhongluo3543/hon
     └── *.log
 ```
 
-首次启动部署运行文件时仅在 `config.dae` 不存在时安装示例配置；之后更新 App 不覆盖用户配置。boxctl 的常规启动命令可通过 `--config` 指向根目录配置，但内置 Wi-Fi monitor 按数据库 `config_name` 在 `$HOME/honk/` 下查找源配置，因此部署时创建 `honk/config.dae -> ../config.dae` 软链接，统一指向唯一配置文件。若发现旧的实体文件，会先保留为 `config.dae.legacy.bak`。保存配置前保留一份 `config.dae.bak`。二进制通过临时文件 + rename 原子替换。升级时会检查 `/proc/*/cmdline`，只停止 argv[0] 精确指向本模块旧路径 `/data/adb/honk-only/bin/honk-core` 的进程；不会触碰旧 Honk4Magisk 目录或其他 Honk 实例。完成数据库校验后，由 boxctl `down` 清理旧规则，再按当前网络状态执行 `boot`。
+首次启动部署运行文件时仅在 `config.dae` 不存在时安装示例配置；之后更新 App 不覆盖用户配置。boxctl 的常规启动命令可通过 `--config` 指向根目录配置，但内置 Wi-Fi monitor 按数据库 `config_name` 在 `$HOME/honk/` 下查找源配置，因此部署时创建 `honk/config.dae -> ../config.dae` 软链接，统一指向唯一配置文件。若发现旧的实体文件，会先保留为 `config.dae.legacy.bak`。保存配置前保留一份 `config.dae.bak`。二进制通过临时文件 + rename 原子替换。升级时会检查 `/proc/*/cmdline`，只停止 argv[0] 精确指向本模块旧路径 `/data/adb/honk-only/bin/honk-core` 的进程；不会触碰旧 Honk4Magisk 目录或其他 Honk 实例。App 打开时不再调用 `boxctl down` 或 `boxctl boot`，也不扫描并终止已有 Core；仅在服务控制开启时执行 `boxctl monitor restart`，由后台监控在后续 Wi-Fi 事件触发规则。设备重启时的开机脚本仍按既定策略执行 `boxctl boot`。
 
 
 ## 首次数据库初始化
@@ -71,3 +71,8 @@ App 仓库通过 `upstream/honk-android` 子模块固定引用 `zhongluo3543/hon
 ## Honk Core 路径与状态展示
 
 `honk-core` 启动时由 boxctl 使用 `/data/adb/honk-only/honk/data` 作为 `-d` 参数的目录，因此 `config.dae` 中的 `global.data_dir` 也必须指向同一路径。App 会将 `global.data_dir` 统一设置为 `/data/adb/honk-only/honk/data`，与 boxctl 实际传入的 `-d` 参数保持一致。旧数据目录不会被删除。boxctl 的服务进程身份校验以 `honk` 为可执行文件名，安装时创建 `bin/honk -> honk-core` 并且所有 `--bin-path` 都必须指向该软链接；若直接传入 `honk-core`，boxctl 会因 `/proc` 中的进程名不匹配而误判 Core 未运行；APK 仍只携带一个 Honk Core 文件。首页状态输出仅保留 Honk 相关字段，不显示通用 TUN、Fake-IP 或其他代理核心字段。
+
+
+### 核心状态读取
+
+服务状态页使用 `boxctl service status` 输出的 `HONK_CORE_STATE=RUNNING/STOPPED` 机器可读标记判断 Core 状态，不再从包含运行模式、监控状态等内容的普通 `Status:` 文本做模糊匹配。没有标记或 Root 命令失败时显示“状态未知/读取失败”，不猜测运行状态。
