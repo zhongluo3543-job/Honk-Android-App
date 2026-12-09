@@ -86,17 +86,9 @@ object RootRuntime {
 
         val dataDirMigration = normalizeDataDir()
         if (!dataDirMigration.ok) return dataDirMigration
-        // Stop only a legacy process whose argv[0] is this app's old honk-core path.
-        val legacyCore = stopLegacyCore()
-        if (!legacyCore.ok) return legacyCore
+        // Runtime deployment must not signal, stop, or restart an already-running Core.
         val database = DatabaseBootstrap.ensure(context, HOME, BIN)
         if (!database.ok) return database
-        val legacyCleanup = if (legacyCore.output.contains("legacy_core_stopped=yes")) {
-            root("$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG down")
-        } else {
-            RootResult(0, "")
-        }
-        if (!legacyCleanup.ok) return legacyCleanup
         val bootService = installBootService()
         if (!bootService.ok) return bootService
         // Opening the UI must never start honk-core. If automatic Wi-Fi control
@@ -108,7 +100,7 @@ object RootRuntime {
         }
         return RootResult(
             supervisor.code,
-            listOf(deployed.output, dataDirMigration.output, legacyCore.output, database.output, legacyCleanup.output, bootService.output, supervisor.output)
+            listOf(deployed.output, dataDirMigration.output, database.output, bootService.output, supervisor.output)
                 .filter { it.isNotBlank() }.joinToString("\n")
         )
     }
