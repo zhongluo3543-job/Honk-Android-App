@@ -118,7 +118,6 @@ object RuntimeImportManager {
             val match = Regex("^([0-9a-fA-F]{64})\\s+\\*?(.+)$").find(line.trim())
             if (match != null) expected[match.groupValues[2].trim()] = match.groupValues[1].lowercase()
         }
-        val sourceNames = required + "SHA256SUMS.txt"
         required.forEach { name ->
             val file = File(dir, name)
             require(file.isFile && file.length() > 0L) { "运行包缺少文件：$name" }
@@ -130,7 +129,15 @@ object RuntimeImportManager {
         val boxctl = File(dir, "boxctl")
         val boxbpf = File(dir, "boxbpf")
         listOf(core, boxctl, boxbpf).forEach { file ->
-            val bytes = file.inputStream().use { it.readNBytes(20) }
+            val bytes = ByteArray(20)
+            file.inputStream().use { input ->
+                var offset = 0
+                while (offset < bytes.size) {
+                    val count = input.read(bytes, offset, bytes.size - offset)
+                    if (count < 0) break
+                    offset += count
+                }
+            }
             require(bytes.size == 20 && bytes[0] == 0x7f.toByte() &&
                 bytes[1] == 'E'.code.toByte() && bytes[2] == 'L'.code.toByte() &&
                 bytes[3] == 'F'.code.toByte() && bytes[4] == 2.toByte() &&
