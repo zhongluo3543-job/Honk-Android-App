@@ -34,6 +34,7 @@ object RootRuntime {
         val boxctl = File(runtimeDir, "boxctl")
         val boxbpf = File(runtimeDir, "boxbpf")
         val config = File(runtimeDir, "config.example.dae")
+        val normalizedTemplate = File(context.cacheDir, "config.example.normalized.dae")
         try {
             require(listOf(core, boxctl, boxbpf, config).all { it.isFile && it.length() > 0L }) {
                 "尚未导入 Core 运行文件。请在配置页选择“在线导入”或“本地导入”。"
@@ -43,7 +44,6 @@ object RootRuntime {
                 "data_dir: '$DATA_DIR'"
             )
             // Keep the checksum-verified imported bundle immutable.
-            val normalizedTemplate = File(context.cacheDir, "config.example.normalized.dae")
             normalizedTemplate.writeText(template)
         } catch (error: Exception) {
             return RootResult(1, "Core 运行文件不可用：" + (error.message ?: "unknown"))
