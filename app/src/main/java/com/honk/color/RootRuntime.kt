@@ -64,7 +64,7 @@ object RootRuntime {
 
         try {
             val template = config.readText().replace(
-                Regex("data_dir\\\\s*:\\\\s*.*"),
+                Regex("data_dir\\s*:\\s*.*"),
                 "data_dir: '$DATA_DIR'"
             )
             // Keep the checksum-verified imported bundle immutable.
@@ -103,7 +103,7 @@ object RootRuntime {
               cp -p '$HOME/honk/config.dae' '$HOME/honk/config.dae.legacy.bak'
             fi
             ln -sfn ../config.dae '$HOME/honk/config.dae'
-            printf '%s\\n' 'Honk 运行文件已部署；monitor 配置路径已对齐'
+            printf '%s\n' 'Honk 运行文件已部署；monitor 配置路径已对齐'
         """.trimIndent()
         val deployed = root(script)
         if (!deployed.ok) return deployed
@@ -127,7 +127,7 @@ object RootRuntime {
                 database.output,
                 bootService.output,
                 "应用初始化未启动 Honk Core，也未触发 Wi-Fi 自动规则"
-            ).filter { it.isNotBlank() }.joinToString("\\n")
+            ).filter { it.isNotBlank() }.joinToString("\n")
         )
     }
 
