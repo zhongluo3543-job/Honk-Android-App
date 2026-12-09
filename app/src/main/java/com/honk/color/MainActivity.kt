@@ -127,7 +127,8 @@ private fun HonkApp() {
     LaunchedEffect(Unit) {
         val updatePrefs = context.getSharedPreferences("honk_app_update", android.content.Context.MODE_PRIVATE)
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-        val currentVersionCode = packageInfo.longVersionCode
+        @Suppress("DEPRECATION")
+        val currentVersionCode = packageInfo.versionCode.toLong()
         val previousVersionCode = updatePrefs.getLong("last_version_code", 0L)
         showPostUpdateImport = (previousVersionCode > 0L && currentVersionCode > previousVersionCode) ||
             (previousVersionCode == 0L && packageInfo.firstInstallTime < packageInfo.lastUpdateTime)
