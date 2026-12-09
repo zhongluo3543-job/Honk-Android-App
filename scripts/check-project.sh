@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-EXPECTED_UPSTREAM="ab75d798ab75e05e2914af70688f558d8b0a9513"
+EXPECTED_UPSTREAM="02743802e1f11b477cdc80e59452c4239914fc98"
 [[ "$EXPECTED_UPSTREAM" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid EXPECTED_UPSTREAM SHA" >&2; exit 1; }
 for path in \
   app/src/main/AndroidManifest.xml \
@@ -49,6 +49,9 @@ grep -Fq 'mihomo_dns_forward" to "disable"' app/src/main/java/com/honk/color/Dat
 grep -Fq 'network_control_enabled' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
 grep -Fq '90-honk-only.sh' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'monitor status' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'service status' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'HONK_CORE_STATE=' app/src/main/java/com/honk/color/MainActivity.kt
+! grep -Fq ' --config '\''$HOME/config.dae'\'' boot' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq ' boot' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq -- '--core honk --bin-path' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq -- "--bin-path '\$BIN/honk'" app/src/main/java/com/honk/color/RootRuntime.kt
@@ -62,8 +65,6 @@ grep -Fq 'private fun q(value: String)' app/src/main/java/com/honk/color/RootRun
 grep -Fq 'DatabaseBootstrap.ensure(context, HOME, BIN)' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'private const val DATA_DIR = HOME + "/honk/data"' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq "normalizeDataDir()" app/src/main/java/com/honk/color/RootRuntime.kt
-grep -Fq 'private fun stopLegacyCore()' app/src/main/java/com/honk/color/RootRuntime.kt
-grep -Fq 'legacy_core_stopped=yes' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq "ln -sfn honk-core '\$BIN/honk'" app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq "ln -sfn ../config.dae '\$HOME/honk/config.dae'" app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq "RUN_DIR='/data/adb/honk-only/run'" app/src/main/java/com/honk/color/RootRuntime.kt
