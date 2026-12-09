@@ -2,14 +2,24 @@
 
 ## 构建时自动检查
 
-- [ ] Honk Fork 子模块提交与固定 SHA 一致，remote 指向 `zhongluo3543/honk-android`
-- [ ] Fork 源码成功编译 Honk Core、boxctl 与 boxbpf
-- [ ] 三个 ELF 均为 ELF64 AArch64
-- [ ] APK 内置二进制与 DAE 模板 SHA-256 清单匹配
+- [ ] APK 工作流不访问 Core 仓库、不下载 Core、不编译 Rust
+- [ ] APK 中不包含 honk-core、boxctl、boxbpf 等运行时二进制
 - [ ] Gradle 使用固定 Java / Gradle / Android SDK 版本构建成功
 - [ ] APK applicationId 为 `com.honk.color`
 - [ ] APK zipalign 与 apksigner 校验成功
 - [ ] SHA256SUMS 生成并与 APK 一同上传
+
+## 安装后运行时导入检查
+
+- [ ] 配置页提供在线导入和本地 ZIP 导入
+- [ ] 在线导入获取 Core 最新稳定 Release 的五项资产
+- [ ] Core Release 提供 `honk-android-runtime-arm64.zip` 本地导入包
+- [ ] 本地 ZIP 解包后校验 SHA-256
+- [ ] honk-core、boxctl、boxbpf 均验证为 ELF64 little-endian AArch64
+- [ ] 校验失败时不替换已安装 Core
+- [ ] 导入成功后部署至 `/data/adb/honk-only`
+- [ ] 运行时导入/更新不覆盖已有 `config.dae`
+- [ ] Core 更新不会自动重启正在运行的服务
 
 ## 真机验收（PLZ110 / Android 17 / KernelSU）
 
