@@ -35,6 +35,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.honk.color.service.HonkServiceController
 
@@ -57,6 +58,7 @@ private fun HonkApp() {
     var status by remember { mutableStateOf("正在检查 Root 与运行环境…") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var runtimeReady by remember { mutableStateOf(false) }
     var config by remember { mutableStateOf("") }
     var logs by remember { mutableStateOf("日志尚未读取") }
     var logSource by rememberSaveable { mutableStateOf("all") }
@@ -136,6 +138,17 @@ private fun HonkApp() {
         wifiSettings = wifi.second
         if (!wifi.first.ok) message = wifi.first.output
         busy = false
+        runtimeReady = true
+    }
+
+    LaunchedEffect(tab, runtimeReady) {
+        if (runtimeReady && (tab == 0 || tab == 1)) {
+            while (true) {
+                val current = withContext(Dispatchers.IO) { HonkServiceController.status() }
+                status = current.output
+                delay(3000)
+            }
+        }
     }
 
     LaunchedEffect(tab, logSource) {
