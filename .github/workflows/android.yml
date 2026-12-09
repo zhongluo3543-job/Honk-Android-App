@@ -66,10 +66,35 @@ jobs:
           gradle-version: "8.13"
           cache-disabled: true
 
+      - name: Restore fixed APK signing key
+        shell: bash
+        env:
+          HONK_KEYSTORE_BASE64: ${{ secrets.HONK_KEYSTORE_BASE64 }}
+          HONK_KEYSTORE_PASSWORD: ${{ secrets.HONK_KEYSTORE_PASSWORD }}
+          HONK_KEY_ALIAS: ${{ secrets.HONK_KEY_ALIAS }}
+          HONK_KEY_PASSWORD: ${{ secrets.HONK_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in HONK_KEYSTORE_BASE64 HONK_KEYSTORE_PASSWORD HONK_KEY_ALIAS HONK_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing required GitHub Actions secret: $name" >&2
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/honk-color-signing.jks"
+          printf '%s' "$HONK_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$HONK_KEYSTORE_PASSWORD" -alias "$HONK_KEY_ALIAS" >/dev/null
+          echo "HONK_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "HONK_KEYSTORE_PASSWORD=$HONK_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "HONK_KEY_ALIAS=$HONK_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "HONK_KEY_PASSWORD=$HONK_KEY_PASSWORD" >> "$GITHUB_ENV"
+
       - name: Build shell APK (no Core download)
         shell: bash
         run: |
           set -euo pipefail
+          test -s "$HONK_KEYSTORE_PATH"
           APP_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
           APP_VERSION_NAME="1.0.0-build.${GITHUB_RUN_NUMBER}"
           echo "APP_VERSION_CODE=$APP_VERSION_CODE" >> "$GITHUB_ENV"
