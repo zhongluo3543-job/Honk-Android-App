@@ -71,6 +71,8 @@ private fun HonkApp() {
     var trafficStatus by remember { mutableStateOf("等待核心启动") }
     var uploadRate by remember { mutableStateOf(0L) }
     var downloadRate by remember { mutableStateOf(0L) }
+    var pendingBackup by remember { mutableStateOf<AppBackupSnapshot?>(null) }
+    var backupBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val panelPrefs = remember { context.getSharedPreferences("honk_panel", android.content.Context.MODE_PRIVATE) }
@@ -171,6 +173,54 @@ private fun HonkApp() {
                     message = "导出失败：" + (error.message ?: "unknown")
                 }
             }
+        }
+    }
+
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            backupBusy = true
+            try {
+                val currentConfig = withContext(Dispatchers.IO) { HonkServiceController.readConfig() }
+                if (!currentConfig.ok) error(currentConfig.output)
+                val wifiResult = withContext(Dispatchers.IO) { HonkServiceController.readWifiSettings() }
+                if (!wifiResult.first.ok) error(wifiResult.first.output)
+                val snapshot = AppBackupSnapshot(
+                    config = currentConfig.output,
+                    wifi = wifiResult.second,
+                    panelMode = panelMode,
+                    clashUrl = clashPanelUrl,
+                    clashSecret = clashPanelSecret
+                )
+                val archive = withContext(Dispatchers.IO) { BackupArchive.encode(snapshot) }
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(archive) }
+                        ?: error("无法写入备份文件")
+                }
+                message = "完整备份已导出（配置、Wi-Fi 规则和面板设置）"
+            } catch (error: Exception) {
+                message = "备份失败：" + (error.message ?: "unknown")
+            } finally { backupBusy = false }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            backupBusy = true
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("无法读取备份文件")
+                }
+                pendingBackup = withContext(Dispatchers.IO) { BackupArchive.decode(bytes) }
+                message = "备份文件校验通过，请确认恢复"
+            } catch (error: Exception) {
+                message = "读取备份失败：" + (error.message ?: "unknown")
+            } finally { backupBusy = false }
         }
     }
 
@@ -350,6 +400,9 @@ private fun HonkApp() {
                     runtimeReady = runtimeReady,
                     runtimeBusy = busy,
                     runtimeMessage = message,
+                    backupBusy = backupBusy,
+                    onBackup = { exportBackupLauncher.launch("honk-backup.zip") },
+                    onRestore = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                     onOnlineRuntimeImport = { importLatestRuntime() },
                     onLocalRuntimeImport = { runtimeBundleLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                     onDismissPostUpdateImport = {
@@ -417,6 +470,44 @@ private fun HonkApp() {
                     }
                 )
             }
+        }
+        pendingBackup?.let { backup ->
+            AlertDialog(
+                onDismissRequest = { pendingBackup = null },
+                title = { Text("确认恢复备份？") },
+                text = { Text("将覆盖当前 config.dae、Wi-Fi 触发规则和面板设置。现有配置会由系统保留为 config.dae.bak。此操作不会安装或替换 Core，也不会自动重启 Honk。") },
+                confirmButton = {
+                    TextButton(
+                        enabled = !backupBusy,
+                        onClick = {
+                            pendingBackup = null
+                            scope.launch {
+                                backupBusy = true
+                                try {
+                                    val validationResult = withContext(Dispatchers.IO) { HonkServiceController.validateConfig(backup.config) }
+                                    if (!validationResult.ok) error("配置校检失败，未执行恢复：\n" + validationResult.output)
+                                    val configResult = withContext(Dispatchers.IO) { HonkServiceController.saveConfig(backup.config) }
+                                    if (!configResult.ok) error("配置恢复失败：\n" + configResult.output)
+                                    val wifiResult = withContext(Dispatchers.IO) { HonkServiceController.saveWifiSettings(backup.wifi) }
+                                    if (!wifiResult.ok) error("配置已恢复，但 Wi-Fi 规则恢复失败：\n" + wifiResult.output)
+                                    panelMode = backup.panelMode
+                                    clashPanelUrl = backup.clashUrl
+                                    clashPanelSecret = backup.clashSecret
+                                    config = backup.config
+                                    trafficConfig = backup.config
+                                    wifiSettings = backup.wifi
+                                    configDirty = false
+                                    validation = "备份恢复完成"
+                                    message = "配置、Wi-Fi 规则和面板设置已恢复；Honk Core 未自动重启"
+                                } catch (error: Exception) {
+                                    message = "恢复未完全完成：" + (error.message ?: "unknown")
+                                } finally { backupBusy = false }
+                            }
+                        }
+                    ) { Text("确认恢复") }
+                },
+                dismissButton = { TextButton(onClick = { pendingBackup = null }) { Text("取消") } }
+            )
         }
     }
 }
@@ -732,6 +823,9 @@ private fun ConfigPage(
     runtimeReady: Boolean,
     runtimeBusy: Boolean,
     runtimeMessage: String,
+    backupBusy: Boolean,
+    onBackup: () -> Unit,
+    onRestore: () -> Unit,
     onOnlineRuntimeImport: () -> Unit,
     onLocalRuntimeImport: () -> Unit,
     onDismissPostUpdateImport: () -> Unit,
@@ -770,6 +864,21 @@ private fun ConfigPage(
                     }
                 }
                 if (runtimeMessage.isNotBlank()) Text(runtimeMessage.lineSequence().firstOrNull().orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 2)
+            }
+        }
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("备份与恢复", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text("备份包含 config.dae、两组 Wi-Fi 触发规则及 Doona/Clash 面板地址和密钥。恢复前会校验备份，并在确认后覆盖对应设置；不会备份或替换 Core 二进制。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onBackup, enabled = !backupBusy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Rounded.Archive, null); Spacer(Modifier.width(5.dp)); Text(if (backupBusy) "处理中…" else "导出完整备份")
+                    }
+                    Button(onClick = onRestore, enabled = !backupBusy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Rounded.Restore, null); Spacer(Modifier.width(5.dp)); Text("恢复备份")
+                    }
+                }
+                Text("注意：备份文件包含 Clash 访问密钥，请妥善保管。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
             }
         }
         if (showPostUpdateImport) {
