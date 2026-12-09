@@ -838,7 +838,7 @@ private fun ConfigPage(
     onValidate: () -> Unit,
     onSave: () -> Unit
 ) {
-    Column(modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("配置管理", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
@@ -942,7 +942,7 @@ private fun ConfigPage(
         OutlinedTextField(
             value = config,
             onValueChange = onConfigChange,
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().height(320.dp),
             placeholder = { Text("导入 config.dae 后在此编辑") },
             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
             shape = RoundedCornerShape(18.dp),
