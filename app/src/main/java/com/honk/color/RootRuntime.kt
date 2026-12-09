@@ -99,18 +99,16 @@ object RootRuntime {
         if (!legacyCleanup.ok) return legacyCleanup
         val bootService = installBootService()
         if (!bootService.ok) return bootService
-        val monitor = root(
-            """
-            if awk '!/^[[:space:]]*#/ { sub(/[[:space:]]+#.*/, ""); print }' '$HOME/config.dae' | grep -Eiq 'your-password|your-subscription-url|00000000-0000-0000-0000-000000000000|@(hk|tw|sg|jp|us|cdn)[.]example[.]com'; then
-              echo '示例配置尚未替换；已安装开机服务，等待有效 Honk 配置'
-              exit 0
-            fi
-            '$BIN/boxctl' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$HOME/config.dae' boot
-            """.trimIndent()
-        )
+        // Opening the UI must never start honk-core. If automatic Wi-Fi control
+        // is enabled, only ensure its background supervisor is alive.
+        val supervisor = if (DatabaseBootstrap.readWifiSettings(context, HOME).second.enabled) {
+            root("'$BOXCTL' --home '$HOME' monitor restart")
+        } else {
+            RootResult(0, "服务控制未启用；未启动核心或 Wi-Fi 监控")
+        }
         return RootResult(
-            monitor.code,
-            listOf(deployed.output, dataDirMigration.output, legacyCore.output, database.output, legacyCleanup.output, bootService.output, monitor.output)
+            supervisor.code,
+            listOf(deployed.output, dataDirMigration.output, legacyCore.output, database.output, legacyCleanup.output, bootService.output, supervisor.output)
                 .filter { it.isNotBlank() }.joinToString("\n")
         )
     }
@@ -195,7 +193,7 @@ object RootRuntime {
         val result = root(
             """
             set -e
-            '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' status
+            '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' service status
             '$BOXCTL' --home '$HOME' monitor status
             dumpsys wifi 2>/dev/null | grep -m 2 -E 'SSID:|BSSID:' | sed 's/^/Wi-Fi: /' || true
             """.trimIndent()
