@@ -27,7 +27,8 @@ grep -Fq 'disconnectStopConnectStart' app/src/main/java/com/honk/color/DatabaseB
 grep -Fq 'record_manual_override_state' app/src/main/java/com/honk/color/RootRuntime.kt || true
 grep -Fq 'http://127.0.0.1:9527/ui/' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'runtime-manifest.txt' scripts/fetch-runtime.sh
-grep -Fq 'zhongluo3543/honk-android/releases/latest' scripts/fetch-runtime.sh
+grep -Fq 'REPO="zhongluo3543/honk-android"' scripts/fetch-runtime.sh
+grep -Fq 'API="https://api.github.com/repos/$REPO/releases/latest"' scripts/fetch-runtime.sh
 grep -Fq 'sha256sum --check SHA256SUMS.txt' scripts/fetch-runtime.sh
 grep -Fq 'Machine:[[:space:]]+AArch64' scripts/fetch-runtime.sh
 grep -Fq 'workflow_dispatch:' .github/workflows/android.yml
