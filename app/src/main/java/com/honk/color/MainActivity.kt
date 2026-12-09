@@ -421,7 +421,7 @@ private fun compactStatus(raw: String): String {
     val line = coreStatusLine(raw)
     return when {
         line.startsWith("HONK_CORE_STATE=RUNNING") -> {
-            val pid = Regex("""\\bPID=(\\d+)""").find(line)?.groupValues?.get(1)
+            val pid = Regex("""\bPID=(\d+)""").find(line)?.groupValues?.get(1)
             if (pid != null) "运行中 · PID $pid" else "运行中"
         }
         line == "HONK_CORE_STATE=STOPPED" -> "已停止"
