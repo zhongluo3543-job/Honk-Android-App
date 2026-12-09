@@ -13,6 +13,7 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,10 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.honk.color.service.HonkServiceController
 
-private val Ink = Color(0xFF202124)
-private val Muted = Color(0xFF747982)
 private val Blue = Color(0xFF356AE6)
-private val Soft = Color(0xFFF1F4F9)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +73,13 @@ private fun HonkApp() {
     var downloadRate by remember { mutableStateOf(0L) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val panelPrefs = remember { context.getSharedPreferences("honk_panel", android.content.Context.MODE_PRIVATE) }
+    var panelMode by rememberSaveable { mutableStateOf(panelPrefs.getString("mode", "doona") ?: "doona") }
+    var clashPanelUrl by rememberSaveable { mutableStateOf(panelPrefs.getString("clash_url", "http://127.0.0.1:9090/ui/") ?: "http://127.0.0.1:9090/ui/") }
+    var clashPanelSecret by rememberSaveable { mutableStateOf(panelPrefs.getString("clash_secret", "") ?: "") }
+    LaunchedEffect(panelMode, clashPanelUrl, clashPanelSecret) {
+        panelPrefs.edit().putString("mode", panelMode).putString("clash_url", clashPanelUrl).putString("clash_secret", clashPanelSecret).apply()
+    }
 
     val importConfigLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -245,23 +250,26 @@ private fun HonkApp() {
         }
     }
 
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = Blue,
-            onPrimary = Color.White,
-            background = Color(0xFFFAFAFC),
-            surface = Color.White,
-            onSurface = Ink
-        )
-    ) {
+    val darkTheme = isSystemInDarkTheme()
+    val appColors = if (darkTheme) darkColorScheme(
+        primary = Color(0xFF8EAEFF), onPrimary = Color(0xFF102B60),
+        background = Color(0xFF20242B), surface = Color(0xFF292E36),
+        surfaceVariant = Color(0xFF353C46), onSurface = Color(0xFFE7EAF0),
+        onSurfaceVariant = Color(0xFFB4BBC7), outline = Color(0xFF596270)
+    ) else lightColorScheme(
+        primary = Blue, onPrimary = Color.White, background = Color(0xFFFAFAFC),
+        surface = Color.White, surfaceVariant = Color(0xFFF1F4F9),
+        onSurface = Color(0xFF202124), onSurfaceVariant = Color(0xFF747982)
+    )
+    MaterialTheme(colorScheme = appColors) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
-                NavigationBar(containerColor = Color.White) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Rounded.Home, null) }, label = { Text("首页") })
                     NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Rounded.Wifi, null) }, label = { Text("服务") })
                     NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Rounded.Tune, null) }, label = { Text("配置") })
-                    NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Rounded.Dashboard, null) }, label = { Text("Doona") })
+                    NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Rounded.Dashboard, null) }, label = { Text("面板") })
                     NavigationBarItem(tab == 4, { tab = 4 }, icon = { Icon(Icons.Rounded.Terminal, null) }, label = { Text("日志") })
                 }
             }
@@ -391,7 +399,10 @@ private fun HonkApp() {
                         }
                     }
                 )
-                3 -> DoonaPage(Modifier.padding(padding))
+                3 -> PanelPage(
+                    Modifier.padding(padding), panelMode, clashPanelUrl, clashPanelSecret,
+                    { panelMode = it }, { clashPanelUrl = it }, { clashPanelSecret = it }
+                )
                 else -> LogsPage(
                     Modifier.padding(padding),
                     logs = logs,
@@ -432,14 +443,14 @@ private fun HomePage(
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Honk", fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                Text("Android Root 网络控制中心", color = Muted, fontSize = 13.sp)
+                Text("Honk", fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text("Android Root 网络控制中心", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             }
-            Surface(shape = CircleShape, color = Soft) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) {
                 Icon(Icons.Rounded.Bolt, null, tint = Blue, modifier = Modifier.padding(12.dp).size(24.dp))
             }
         }
-        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(shape = CircleShape, color = Soft) {
@@ -843,35 +854,51 @@ private fun ConfigPage(
 }
 
 @Composable
-private fun DoonaPage(modifier: Modifier) {
-    val context = LocalContext.current
+private fun PanelPage(
+    modifier: Modifier, mode: String, clashUrl: String, clashSecret: String,
+    onModeChange: (String) -> Unit, onClashUrlChange: (String) -> Unit, onClashSecretChange: (String) -> Unit
+) {
+    val selectedUrl = if (mode == "doona") "http://127.0.0.1:9527/ui/" else clashUrl.trim()
+    val validClashUrl = runCatching {
+        val uri = Uri.parse(selectedUrl)
+        (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()
+    }.getOrDefault(false)
     Column(modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Doona 面板", fontSize = 23.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                Text("内置 Honk Native UI · 127.0.0.1:9527", color = Muted, fontSize = 11.sp)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("管理面板", fontSize = 23.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = mode == "doona", onClick = { onModeChange("doona") }, label = { Text("Doona") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(selected = mode == "clash", onClick = { onModeChange("clash") }, label = { Text("Clash") })
             }
-            IconButton(onClick = {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:9527/ui/"))
-                runCatching { context.startActivity(intent) }
-            }) { Icon(Icons.Rounded.OpenInNew, "在浏览器中打开 Doona", tint = Blue) }
+            if (mode == "clash") {
+                OutlinedTextField(value = clashUrl, onValueChange = onClashUrlChange, modifier = Modifier.fillMaxWidth(), label = { Text("Clash Dashboard 地址") }, placeholder = { Text("http://127.0.0.1:9090/ui/") }, singleLine = true)
+                OutlinedTextField(value = clashSecret, onValueChange = onClashSecretChange, modifier = Modifier.fillMaxWidth(), label = { Text("访问密钥（可留空）") }, placeholder = { Text("手动填写，不会自动读取配置") }, singleLine = true)
+                Text("地址和密钥由你手动填写并保存在本机。请确保 Core 已启用 Clash API，并配置了可访问的 Dashboard 页面。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            } else {
+                Text("Doona · http://127.0.0.1:9527/ui/", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            }
         }
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                WebView(context).apply {
+        if (mode == "doona" || validClashUrl) {
+            AndroidView(modifier = Modifier.fillMaxSize(), factory = { viewContext ->
+                WebView(viewContext).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.loadsImagesAutomatically = true
                     webViewClient = WebViewClient()
                     webChromeClient = WebChromeClient()
-                    loadUrl("http://127.0.0.1:9527/ui/")
                 }
+            }, update = { webView ->
+                val target = if (mode == "doona") "http://127.0.0.1:9527/ui/" else selectedUrl
+                val headers = if (mode == "clash" && clashSecret.isNotBlank()) mapOf("Authorization" to "Bearer " + clashSecret.trim()) else emptyMap()
+                val signature = target + "|" + clashSecret
+                if (webView.tag != signature) { webView.tag = signature; webView.loadUrl(target, headers) }
+            })
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("请填写有效的 Clash Dashboard HTTP/HTTPS 地址", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        )
+        }
     }
 }
 
@@ -899,11 +926,11 @@ private fun LogsPage(
             }
             IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "刷新日志") }
         }
-        Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF171A21), modifier = Modifier.fillMaxSize()) {
+        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxSize()) {
             Text(
                 logs,
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
-                color = Color(0xFFD6DCE8),
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
