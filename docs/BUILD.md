@@ -1,41 +1,36 @@
-# 构建与安装
+# 构建与发布
 
-## GitHub Actions（唯一自动化入口）
+## GitHub Actions
 
-工作流仅配置 `workflow_dispatch`，不会因 push、PR 或修改 YAML 自动构建。
+在仓库 Actions 中选择 **Build Honk Color APK**，点击 **Run workflow**。工作流只构建 APK，不编译 Core。
 
-1. 打开仓库 **Actions**。
-2. 选择 **Build Honk Color APK**。
-3. 点击 **Run workflow**。
-4. 等待源码检出、Rust 交叉编译、Doona 构建、Gradle 构建、APK 校验及 Artifact 上传全部成功。
-5. 在该次运行的 Artifacts 下载 `Honk-Color-1.0.0-arm64-debug`。
+1. 检出 APK 分支，不初始化任何 Core 子模块。
+2. 下载 `zhongluo3543/honk-android` 最新稳定 Core Release。
+3. 校验 Release 的 SHA256 清单及 ELF64/AArch64 架构。
+4. 使用 Java 17、Gradle 8.13 和 Android SDK 36 构建 APK。
+5. 校验包名、内置 runtime、zipalign 和签名。
+6. 上传 Actions Artifact，并创建带 APK、SHA256 与 Core runtime 版本说明的 GitHub Release。
 
-## 编译链
+如果 Core 仓库尚无完整稳定 Release，APK 工作流会在下载/校验阶段失败，不会偷偷使用旧二进制。
 
-- Honk 源码子模块：`zhongluo3543/honk-android`，固定提交 `02743802e1f11b477cdc80e59452c4239914fc98`。
-- Honk Core：Rust 1.100.0 + `aarch64-unknown-linux-musl`，由 Fork 根目录 `build.sh` 编译。
-- boxctl / boxbpf：Rust 1.99.1 + `aarch64-unknown-linux-musl`，由 Fork 根目录 `build-boxctl.sh` 编译。
-- 交叉编译器：Fork 自带 `toolchain/` 包装器，使用 Zig 0.16.0 与 llvm-ar-18。
-- eBPF 构建：nightly Rust source、llvm-tools 与 bpf-linker；eBPF 对象缓存按源码、依赖 manifest、独立 Cargo.lock 和 BPF linker 配置内容指纹失效。
-- Doona：Node.js 22 + pnpm，构建后由 Core 以内嵌 Native UI 方式提供。
-- Android：Java 17、Gradle 8.13、SDK Platform 36 / Build Tools 36.0.0。
+## Core Release 资产契约
 
-## APK 内置文件
+必须包含以下准确文件名：
 
-`assets/runtime/` 包含 `honk-core`、`boxctl`、`boxbpf`、`config.example.dae` 和 `SHA256SUMS`。RootRuntime 将三个可执行文件原子安装到 `/data/adb/honk-only/bin/`，并建立 `honk -> honk-core` 入口供 boxctl 的进程身份检查。App 不直接启动第二个 Core 进程。
+- `honk-android-arm64`：Android ARM64 Honk Core，供 Doona 自更新使用。
+- `boxctl`：与 Core 同版本的服务管理器。
+- `boxbpf`：与 Core 同版本的 eBPF helper。
+- `config.example.dae`：匹配版本的示例配置。
+- `SHA256SUMS.txt`：覆盖以上四个文件的标准 sha256sum 清单。
 
 ## 本地构建
 
-先安装与 CI 相同版本的 Rust、nightly rust-src、llvm-tools、bpf-linker、Zig 0.16.0、clang/LLVM 18、cmake、Node.js 22、pnpm、Java 17 和 Android SDK，然后执行：
+先确保 Core 仓库已经发布完整 Release，然后安装 Java 17、Gradle 8.13 和 Android SDK 36，执行：
 
 ```bash
-git clone --recurse-submodules https://github.com/zhongluo3543/Honk-Android-App.git
-cd Honk-Android-App
 bash scripts/build-local.sh
 ```
 
-本地构建与 CI 共用 `scripts/build-runtime.sh`、`scripts/fetch-runtime.sh` 和 `scripts/verify-apk.sh`。
-
 ## APK 说明
 
-当前产物为 Android Gradle Debug variant（可直接安装，带调试签名），不是用户自有密钥签名的正式 Release 包。正式发行版需使用稳定 keystore；密钥不得提交到 Git。
+当前构建为 Android Gradle Debug variant（调试签名），可直接安装但不是用户自有密钥签名的生产版。Release 上传仅表示 GitHub 分发，不代表 Play Store/正式签名。正式发行版需要配置稳定 keystore，密钥不得提交到 Git。
