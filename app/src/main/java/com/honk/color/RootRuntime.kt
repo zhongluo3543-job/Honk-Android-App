@@ -42,8 +42,9 @@ object RootRuntime {
                 Regex("data_dir\\s*:\\s*.*"),
                 "data_dir: '$DATA_DIR'"
             )
-            // Normalize only the template copy used for first-time initialization.
-            config.writeText(template)
+            // Keep the checksum-verified imported bundle immutable.
+            val normalizedTemplate = File(context.cacheDir, "config.example.normalized.dae")
+            normalizedTemplate.writeText(template)
         } catch (error: Exception) {
             return RootResult(1, "Core 运行文件不可用：" + (error.message ?: "unknown"))
         }
@@ -67,7 +68,7 @@ object RootRuntime {
             # boxctl validates /proc process identity as "honk"; launch through this alias.
             ln -sfn honk-core '$BIN/honk'
             if [ ! -s '$HOME/config.dae' ]; then
-              cp ${q(config.absolutePath)} '$HOME/config.dae.new'
+              cp ${q(normalizedTemplate.absolutePath)} '$HOME/config.dae.new'
               chmod 0600 '$HOME/config.dae.new'
               mv -f '$HOME/config.dae.new' '$HOME/config.dae'
             fi
