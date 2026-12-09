@@ -67,6 +67,7 @@ private fun HonkApp() {
     var validation by remember { mutableStateOf("尚未校检") }
     var validating by remember { mutableStateOf(false) }
     var configDirty by remember { mutableStateOf(false) }
+    var showPostUpdateImport by remember { mutableStateOf(false) }
     var trafficConfig by remember { mutableStateOf("") }
     var trafficSamples by remember { mutableStateOf<List<TrafficPoint>>(emptyList()) }
     var trafficStatus by remember { mutableStateOf("等待核心启动") }
@@ -124,6 +125,13 @@ private fun HonkApp() {
     }
 
     LaunchedEffect(Unit) {
+        val updatePrefs = context.getSharedPreferences("honk_app_update", android.content.Context.MODE_PRIVATE)
+        val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val currentVersionCode = packageInfo.longVersionCode
+        val previousVersionCode = updatePrefs.getLong("last_version_code", 0L)
+        showPostUpdateImport = (previousVersionCode > 0L && currentVersionCode > previousVersionCode) ||
+            (previousVersionCode == 0L && packageInfo.firstInstallTime < packageInfo.lastUpdateTime)
+        updatePrefs.edit().putLong("last_version_code", currentVersionCode).apply()
         busy = true
         val result = withContext(Dispatchers.IO) {
             val installed = HonkServiceController.installRuntime()
@@ -268,6 +276,9 @@ private fun HonkApp() {
                     validation = validation,
                     validating = validating,
                     dirty = configDirty,
+                    showPostUpdateImport = showPostUpdateImport,
+                    onDismissPostUpdateImport = { showPostUpdateImport = false },
+                    onPostUpdateImport = { importConfigLauncher.launch(arrayOf("*/*")) },
                     onConfigChange = { config = it; configDirty = true },
                     onImport = { importConfigLauncher.launch(arrayOf("*/*")) },
                     onExport = { exportConfigLauncher.launch("config.dae") },
@@ -624,6 +635,9 @@ private fun ConfigPage(
     validation: String,
     validating: Boolean,
     dirty: Boolean,
+    showPostUpdateImport: Boolean,
+    onDismissPostUpdateImport: () -> Unit,
+    onPostUpdateImport: () -> Unit,
     onConfigChange: (String) -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
@@ -638,6 +652,40 @@ private fun ConfigPage(
                 Text(if (dirty) "有未保存的修改" else "/data/adb/honk-only/config.dae", fontSize = 11.sp, color = if (dirty) Blue else Muted)
             }
             IconButton(onClick = onLoad) { Icon(Icons.Rounded.Refresh, "重新读取") }
+        }
+        if (showPostUpdateImport) {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Soft)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("APK 已更新", fontWeight = FontWeight.SemiBold, color = Ink)
+                    Text(
+                        "现有 Root 配置通常会保留，不需要重新导入。如需恢复之前导出的 config.dae 备份，可在此选择文件；导入只会进入编辑区，校检并保存前不会覆盖当前配置。",
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onDismissPostUpdateImport,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("稍后") }
+                        Button(
+                            onClick = onPostUpdateImport,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.FileOpen, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("更新后导入")
+                        }
+                    }
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onImport, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
