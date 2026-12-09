@@ -414,26 +414,21 @@ private fun HomePage(
 }
 
 private fun coreStatusLine(raw: String): String =
-    raw.lineSequence().firstOrNull { it.contains("Status:", ignoreCase = true) }
-        ?: raw.lineSequence().firstOrNull { it.contains("core", ignoreCase = true) && !it.contains("monitor", ignoreCase = true) }.orEmpty()
+    raw.lineSequence().firstOrNull { it.startsWith("HONK_CORE_STATE=") }.orEmpty()
 
 private fun compactStatus(raw: String): String {
     if (raw.isBlank()) return "尚未获取状态"
     val line = coreStatusLine(raw)
-    val stopped = line.contains("not running", ignoreCase = true) ||
-        line.contains("stopped", ignoreCase = true) ||
-        line.contains("已停止") || line.contains("未运行")
-    val running = line.contains("Status: core", ignoreCase = true) && !stopped ||
-        line.contains("Honk Core: running", ignoreCase = true)
-    val label = when {
-        stopped -> "已停止"
-        running -> "运行中"
-        raw.contains("Error:", ignoreCase = true) || raw.contains("错误") -> "需要检查"
-        else -> "状态已读取"
+    return when {
+        line.startsWith("HONK_CORE_STATE=RUNNING") -> {
+            val pid = Regex("""\\bPID=(\\d+)""").find(line)?.groupValues?.get(1)
+            if (pid != null) "运行中 · PID $pid" else "运行中"
+        }
+        line == "HONK_CORE_STATE=STOPPED" -> "已停止"
+        raw.contains("Root 命令失败", ignoreCase = true) ||
+            raw.contains("Error:", ignoreCase = true) -> "状态读取失败"
+        else -> "状态未知（尚未取得核心进程标记）"
     }
-    val mode = Regex("""(?i)\bmode\s+([a-z0-9_-]+)""").find(line)?.groupValues?.get(1)?.uppercase()
-    val wan = Regex("""(?i)\bwan(?:_interface)?\s*[:= ]\s*([a-z0-9_.-]+)""").find(raw)?.groupValues?.get(1)
-    return listOfNotNull(label, mode, wan).joinToString(" · ")
 }
 
 private fun formatRate(bytes: Long): String = when {
@@ -486,14 +481,8 @@ private fun ServicePage(
     busy: Boolean
 ) {
     val coreLine = coreStatusLine(status)
-    val running = (coreLine.contains("Status: core", ignoreCase = true) ||
-        coreLine.contains("Honk Core: running", ignoreCase = true)) &&
-        !coreLine.contains("not running", ignoreCase = true) &&
-        !coreLine.contains("stopped", ignoreCase = true)
-    val stopped = coreLine.contains("not running", ignoreCase = true) ||
-        coreLine.contains("stopped", ignoreCase = true) ||
-        coreLine.contains("已停止") ||
-        coreLine.contains("未运行")
+    val running = coreLine.startsWith("HONK_CORE_STATE=RUNNING")
+    val stopped = coreLine == "HONK_CORE_STATE=STOPPED"
     val coreState = when {
         running -> "Honk 核心运行中"
         stopped -> "Honk 核心已停止"
