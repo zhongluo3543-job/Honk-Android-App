@@ -18,8 +18,10 @@ android {
         applicationId = "com.honk.color"
         minSdk = 26
         targetSdk = 36
-        versionCode = 100
-        versionName = "1.0.0"
+        // CI supplies a monotonically increasing versionCode so each APK
+        // can be installed as an in-place update over the previous release.
+        versionCode = providers.gradleProperty("honkVersionCode").orNull?.toIntOrNull() ?: 100
+        versionName = providers.gradleProperty("honkVersionName").orNull ?: "1.0.0"
     }
 
     compileOptions {
