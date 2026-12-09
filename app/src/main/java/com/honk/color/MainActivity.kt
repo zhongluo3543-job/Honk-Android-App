@@ -453,13 +453,13 @@ private fun HomePage(
         Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(shape = CircleShape, color = Soft) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) {
                         Icon(Icons.Rounded.Memory, null, tint = Blue, modifier = Modifier.padding(10.dp).size(22.dp))
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("核心状态", fontWeight = FontWeight.SemiBold, color = Ink)
-                        Text(if (busy) "正在执行…" else compactStatus(status), color = Muted, fontSize = 12.sp, maxLines = 1)
+                        Text("核心状态", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(if (busy) "正在执行…" else compactStatus(status), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
                     }
                     IconButton(onClick = { detailsVisible = !detailsVisible }) {
                         Icon(if (detailsVisible) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (detailsVisible) "收起状态" else "展开状态")
@@ -467,10 +467,10 @@ private fun HomePage(
                     IconButton(onClick = onRefresh, enabled = !busy) { Icon(Icons.Rounded.Refresh, "刷新") }
                 }
                 if (detailsVisible) {
-                    HorizontalDivider(color = Soft)
-                    Text(compactStatus(status), color = Ink, fontSize = 13.sp)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    Text(compactStatus(status), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
                     if (message.isNotBlank()) {
-                        Text(message.lineSequence().firstOrNull { it.isNotBlank() }?.take(120).orEmpty(), color = Muted, fontSize = 11.sp)
+                        Text(message.lineSequence().firstOrNull { it.isNotBlank() }?.take(120).orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -497,18 +497,18 @@ private fun HomePage(
                 }
             }
         }
-        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("实时流量", fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
-                    Text(trafficStatus, color = Muted, fontSize = 11.sp, maxLines = 1)
+                    Text("实时流量", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                    Text(trafficStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
                 }
                 TrafficChart(Modifier.fillMaxWidth().height(104.dp), trafficSamples)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("↑ ${formatRate(uploadRate)}", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Text("↓ ${formatRate(downloadRate)}", color = Color(0xFF159B72), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
-                Text("数据来自 Honk 本机 Clash API · 约 1 秒刷新", color = Muted, fontSize = 10.sp)
+                Text("数据来自 Honk 本机 Clash API · 约 1 秒刷新", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -554,7 +554,7 @@ private fun TrafficChart(modifier: Modifier, samples: List<TrafficPoint>) {
         val bottom = size.height - 6.dp.toPx()
         for (index in 0..2) {
             val y = top + (bottom - top) * index / 2f
-            drawLine(Soft, androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(right, y), 1.dp.toPx())
+            drawLine(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(right, y), 1.dp.toPx())
         }
         if (samples.size < 2) return@Canvas
         fun buildPath(selector: (TrafficPoint) -> Long): Path {
@@ -590,42 +590,53 @@ private fun ServicePage(
     val running = coreLine.startsWith("HONK_CORE_STATE=RUNNING")
     val stopped = coreLine == "HONK_CORE_STATE=STOPPED"
     val coreState = when {
-        running -> "Honk 核心运行中"
-        stopped -> "Honk 核心已停止"
-        else -> "Honk 核心状态未知"
+        running -> "运行中"
+        stopped -> "已停止"
+        else -> "状态未知"
     }
+    var statusDetailsExpanded by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Spacer(Modifier.height(10.dp))
-        Text("服务控制", fontSize = 25.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Text("服务控制", fontSize = 25.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("当前状态", color = Muted, fontSize = 12.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(shape = CircleShape, color = if (running) Color(0xFFE7F5EF) else Soft) {
+                    Text("当前状态", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { statusDetailsExpanded = !statusDetailsExpanded }) {
+                        Text(if (statusDetailsExpanded) "收起详情" else "状态详情")
+                        Icon(if (statusDetailsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = if (running) Color(0xFFE7F5EF) else MaterialTheme.colorScheme.surfaceVariant) {
                         Icon(
                             if (running) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
                             null,
-                            tint = if (running) Color(0xFF159B72) else Muted,
+                            tint = if (running) Color(0xFF159B72) else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(9.dp).size(20.dp)
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    Text(coreState, color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(coreState, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "刷新核心状态") }
                 }
-                Text("策略开关: ${if (settings.enabled) "已启用" else "已禁用"}", color = Ink, fontSize = 13.sp)
-                val monitorLine = status.lineSequence().firstOrNull { it.contains("network monitor", true) }
-                Text("Wi-Fi 监控: " + (monitorLine?.substringAfter(":")?.trim() ?: "状态未知"), color = Muted, fontSize = 12.sp)
-                val wifiLines = status.lineSequence().filter { it.startsWith("Wi-Fi:", true) }.take(2).toList()
-                Text(if (wifiLines.isEmpty()) "当前网络: 未获取到 Wi-Fi 信息" else wifiLines.joinToString("\n"), color = Muted, fontSize = 11.sp)
-                HorizontalDivider(color = Soft)
+                Text("自动规则 ${if (settings.enabled) "已启用" else "已关闭"}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                if (statusDetailsExpanded) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    val monitorLine = status.lineSequence().firstOrNull { it.contains("network monitor", true) }
+                    Text("Wi-Fi 监控：" + (monitorLine?.substringAfter(":")?.trim() ?: "状态未知"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    val wifiLines = status.lineSequence().filter { it.startsWith("Wi-Fi:", true) }.take(2).toList()
+                    Text(if (wifiLines.isEmpty()) "当前网络：未获取到 Wi-Fi 信息" else wifiLines.joinToString("\n"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    Text("状态摘要：" + compactStatus(status), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("启用服务控制", color = Ink, fontWeight = FontWeight.SemiBold)
-                        Text("关闭后不再根据 Wi-Fi 变化自动启停，手动控制不受影响", color = Muted, fontSize = 11.sp)
+                        Text("启用服务控制", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text("关闭后不再根据 Wi-Fi 变化自动启停，手动控制不受影响", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                     Switch(
                         checked = settings.enabled,
@@ -635,8 +646,8 @@ private fun ServicePage(
             }
         }
 
-        Text("Wi-Fi 触发规则", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-        Text("两条配对规则独立生效。SSID 与 BSSID 同时填写时必须同时匹配；单项留空表示不限制该项，两项都留空表示匹配任意网络。", color = Muted, fontSize = 11.sp)
+        Text("Wi-Fi 触发规则", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Text("两条配对规则独立生效。SSID 与 BSSID 同时填写时必须同时匹配；单项留空表示不限制该项，两项都留空表示匹配任意网络。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
 
         WifiTriggerRuleEditor(
             title = "匹配的 Wi-Fi 断开时启动 · 连接时停止",
@@ -649,7 +660,7 @@ private fun ServicePage(
             onChange = { onChange(settings.copy(disconnectStopConnectStart = it)) }
         )
 
-        Text("同一网络事件同时命中两条规则时，停止优先。Wi-Fi A 直接切换到 B 时，先执行 A 断开规则，再执行 B 连接规则。", color = Muted, fontSize = 11.sp)
+        Text("同一网络事件同时命中两条规则时，停止优先。Wi-Fi A 直接切换到 B 时，先执行 A 断开规则，再执行 B 连接规则。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onStart, enabled = !busy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
                 Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(5.dp)); Text("手动启动")
@@ -678,10 +689,10 @@ private fun WifiTriggerRuleEditor(
     rule: WifiTriggerRuleSettings,
     onChange: (WifiTriggerRuleSettings) -> Unit
 ) {
-    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Switch(checked = rule.enabled, onCheckedChange = { onChange(rule.copy(enabled = it)) })
             }
             OutlinedTextField(
@@ -735,20 +746,20 @@ private fun ConfigPage(
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("配置管理", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                Text(if (dirty) "有未保存的修改" else "/data/adb/honk-only/config.dae", fontSize = 11.sp, color = if (dirty) Blue else Muted)
+                Text("配置管理", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(if (dirty) "有未保存的修改" else "/data/adb/honk-only/config.dae", fontSize = 11.sp, color = if (dirty) Blue else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = onLoad) { Icon(Icons.Rounded.Refresh, "重新读取") }
         }
-        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Core 运行环境", fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
-                    Text(if (runtimeReady) "已安装" else "未安装", color = if (runtimeReady) Color(0xFF159B72) else Muted, fontSize = 12.sp)
+                    Text("Core 运行环境", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                    Text(if (runtimeReady) "已安装" else "未安装", color = if (runtimeReady) Color(0xFF159B72) else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
                 Text(
                     "APK 仅包含控制界面，不内置 Core。首次使用或升级 Core 时，可在线获取最新稳定版，或导入本地 ZIP 运行包。导入前会校验 SHA-256 与 ARM64 架构。",
-                    color = Muted, fontSize = 11.sp
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onOnlineRuntimeImport, enabled = !runtimeBusy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
@@ -758,22 +769,22 @@ private fun ConfigPage(
                         Icon(Icons.Rounded.FolderOpen, null); Spacer(Modifier.width(4.dp)); Text("本地导入")
                     }
                 }
-                if (runtimeMessage.isNotBlank()) Text(runtimeMessage.lineSequence().firstOrNull().orEmpty(), color = Muted, fontSize = 10.sp, maxLines = 2)
+                if (runtimeMessage.isNotBlank()) Text(runtimeMessage.lineSequence().firstOrNull().orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 2)
             }
         }
         if (showPostUpdateImport) {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Soft)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("APK 已更新", fontWeight = FontWeight.SemiBold, color = Ink)
+                    Text("APK 已更新", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         "现有 Root 配置通常会保留，不需要重新导入。如需恢复之前导出的 config.dae 备份，可在此选择文件；导入只会进入编辑区，校检并保存前不会覆盖当前配置。",
-                        color = Muted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -807,15 +818,15 @@ private fun ConfigPage(
                 Text("导出配置")
             }
         }
-        Surface(shape = RoundedCornerShape(12.dp), color = Soft) {
+        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     if (validation.contains("通过")) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
                     null,
-                    tint = if (validation.contains("通过")) Color(0xFF159B72) else Muted
+                    tint = if (validation.contains("通过")) Color(0xFF159B72) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(if (validating) "正在调用 Honk Core 校检…" else validation, color = Ink, fontSize = 12.sp)
+                Text(if (validating) "正在调用 Honk Core 校检…" else validation, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
             }
         }
         OutlinedTextField(
@@ -849,7 +860,7 @@ private fun ConfigPage(
                 Text("校检并保存")
             }
         }
-        Text("保存前会先调用已导入的 Honk Core 执行配置检查；检查失败不会覆盖当前配置。", color = Muted, fontSize = 10.sp)
+        Text("保存前会先调用已导入的 Honk Core 执行配置检查；检查失败不会覆盖当前配置。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
     }
 }
 
@@ -915,8 +926,8 @@ private fun LogsPage(
     Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("运行日志", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                Text(sources.firstOrNull { it.first == source }?.second ?: "全部日志", color = Muted, fontSize = 11.sp)
+                Text("运行日志", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(sources.firstOrNull { it.first == source }?.second ?: "全部日志", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
             Box {
                 TextButton(onClick = { expanded = true }) { Text(sources.firstOrNull { it.first == source }?.second ?: "选择日志") }
@@ -941,11 +952,11 @@ private fun LogsPage(
 
 @Composable
 private fun InfoTile(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
-    Card(modifier, shape = RoundedCornerShape(21.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+    Card(modifier, shape = RoundedCornerShape(21.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(icon, null, tint = Blue)
-            Text(title, color = Ink, fontWeight = FontWeight.Medium)
-            Text(value, color = Muted, fontSize = 12.sp)
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+            Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
     }
 }
