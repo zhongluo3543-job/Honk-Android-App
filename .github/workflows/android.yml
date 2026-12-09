@@ -72,9 +72,18 @@ jobs:
           cache-disabled: true
 
       - name: Build APK
+        shell: bash
         run: |
+          set -euo pipefail
+          APP_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          APP_VERSION_NAME="1.0.0-build.${GITHUB_RUN_NUMBER}"
+          echo "APP_VERSION_CODE=$APP_VERSION_CODE" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=$APP_VERSION_NAME" >> "$GITHUB_ENV"
           gradle --version
-          gradle --no-daemon --stacktrace :app:assembleDebug
+          gradle --no-daemon --stacktrace \
+            -PhonkVersionCode="$APP_VERSION_CODE" \
+            -PhonkVersionName="$APP_VERSION_NAME" \
+            :app:assembleDebug
 
       - name: Verify APK and prepare release files
         shell: bash
@@ -83,16 +92,16 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           bash scripts/verify-apk.sh "$APK"
           mkdir -p dist
-          cp "$APK" "dist/Honk-Color-1.0.0-arm64-debug.apk"
-          sha256sum "dist/Honk-Color-1.0.0-arm64-debug.apk" | tee dist/SHA256SUMS.txt
+          cp "$APK" "dist/Honk-Color-${APP_VERSION_NAME}-arm64-debug.apk"
+          sha256sum "dist/Honk-Color-${APP_VERSION_NAME}-arm64-debug.apk" | tee dist/SHA256SUMS.txt
           cp app/src/main/assets/runtime/runtime-manifest.txt dist/CORE-RUNTIME.txt
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Honk-Color-1.0.0-arm64-debug
+          name: Honk-Color-${{ env.APP_VERSION_NAME }}-arm64-debug
           path: |
-            dist/Honk-Color-1.0.0-arm64-debug.apk
+            dist/Honk-Color-${{ env.APP_VERSION_NAME }}-arm64-debug.apk
             dist/SHA256SUMS.txt
             dist/CORE-RUNTIME.txt
           if-no-files-found: error
@@ -101,12 +110,12 @@ jobs:
       - name: Publish APK GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-1.0.0-${{ github.run_number }}
-          name: Honk Color 1.0.0 (build ${{ github.run_number }})
+          tag_name: apk-${{ env.APP_VERSION_NAME }}
+          name: Honk Color ${{ env.APP_VERSION_NAME }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
-            dist/Honk-Color-1.0.0-arm64-debug.apk
+            dist/Honk-Color-${{ env.APP_VERSION_NAME }}-arm64-debug.apk
             dist/SHA256SUMS.txt
             dist/CORE-RUNTIME.txt
           fail_on_unmatched_files: true
