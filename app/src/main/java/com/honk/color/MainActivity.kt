@@ -636,6 +636,7 @@ private fun formatRate(bytes: Long): String = when {
 
 @Composable
 private fun TrafficChart(modifier: Modifier, samples: List<TrafficPoint>) {
+    val gridColor = MaterialTheme.colorScheme.surfaceVariant
     Canvas(modifier) {
         val maxValue = samples.maxOfOrNull { maxOf(it.uploadBytesPerSecond, it.downloadBytesPerSecond) }
             ?.coerceAtLeast(1L)?.toFloat() ?: 1f
@@ -645,7 +646,7 @@ private fun TrafficChart(modifier: Modifier, samples: List<TrafficPoint>) {
         val bottom = size.height - 6.dp.toPx()
         for (index in 0..2) {
             val y = top + (bottom - top) * index / 2f
-            drawLine(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(right, y), 1.dp.toPx())
+            drawLine(gridColor, androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(right, y), 1.dp.toPx())
         }
         if (samples.size < 2) return@Canvas
         fun buildPath(selector: (TrafficPoint) -> Long): Path {
