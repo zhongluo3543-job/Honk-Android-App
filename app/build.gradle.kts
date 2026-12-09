@@ -29,6 +29,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    signingConfigs {
+        create("ciShared") {
+            storeFile = System.getenv("HONK_KEYSTORE_PATH")?.let { file(it) }
+            storePassword = System.getenv("HONK_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("HONK_KEY_ALIAS")
+            keyPassword = System.getenv("HONK_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            // CI uses the same protected keystore on every runner. Local builds
+            // without these environment variables keep the standard debug key.
+            if (!System.getenv("HONK_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("ciShared")
+            }
+        }
+    }
+
     buildFeatures { compose = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
