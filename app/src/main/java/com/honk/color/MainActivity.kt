@@ -97,6 +97,58 @@ private fun HonkApp() {
         }
     }
 
+    val runtimeBundleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                busy = true
+                try {
+                    val imported = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use {
+                            RuntimeImportManager.importLocalZip(context, it)
+                        } ?: error("无法读取运行包")
+                    }
+                    val deployed = withContext(Dispatchers.IO) { HonkServiceController.installRuntime() }
+                    if (!deployed.ok) error(deployed.output)
+                    runtimeReady = true
+                    status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
+                    config = withContext(Dispatchers.IO) { HonkServiceController.readConfig().output }
+                    trafficConfig = config
+                    configDirty = false
+                    message = "$imported；运行文件已部署"
+                } catch (error: Exception) {
+                    message = "本地导入失败：" + (error.message ?: "unknown")
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
+    fun importLatestRuntime() {
+        scope.launch {
+            busy = true
+            try {
+                val downloaded = withContext(Dispatchers.IO) {
+                    RuntimeImportManager.importLatest(context)
+                }
+                val deployed = withContext(Dispatchers.IO) { HonkServiceController.installRuntime() }
+                if (!deployed.ok) error(deployed.output)
+                runtimeReady = true
+                status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
+                config = withContext(Dispatchers.IO) { HonkServiceController.readConfig().output }
+                trafficConfig = config
+                configDirty = false
+                message = "$downloaded；运行文件已部署"
+            } catch (error: Exception) {
+                message = "在线导入失败：" + (error.message ?: "unknown")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     val exportConfigLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri: Uri? ->
@@ -138,20 +190,23 @@ private fun HonkApp() {
             .putBoolean("post_update_import_pending", showPostUpdateImport)
             .apply()
         busy = true
-        val result = withContext(Dispatchers.IO) {
-            val installed = HonkServiceController.installRuntime()
-            val current = HonkServiceController.status()
-            installed.output + "\n\n" + current.output
+        val installed = withContext(Dispatchers.IO) { HonkServiceController.installRuntime() }
+        runtimeReady = installed.ok
+        status = if (installed.ok) {
+            withContext(Dispatchers.IO) { HonkServiceController.status().output }
+        } else {
+            installed.output
         }
-        status = result
-        config = withContext(Dispatchers.IO) { HonkServiceController.readConfig().output }
+        config = if (installed.ok) {
+            withContext(Dispatchers.IO) { HonkServiceController.readConfig().output }
+        } else ""
         trafficConfig = config
         configDirty = false
         val wifi = withContext(Dispatchers.IO) { HonkServiceController.readWifiSettings() }
         wifiSettings = wifi.second
         if (!wifi.first.ok) message = wifi.first.output
+        if (!installed.ok) message = installed.output
         busy = false
-        runtimeReady = true
     }
 
     LaunchedEffect(tab, runtimeReady) {
@@ -282,6 +337,11 @@ private fun HonkApp() {
                     validating = validating,
                     dirty = configDirty,
                     showPostUpdateImport = showPostUpdateImport,
+                    runtimeReady = runtimeReady,
+                    runtimeBusy = busy,
+                    runtimeMessage = message,
+                    onOnlineRuntimeImport = { importLatestRuntime() },
+                    onLocalRuntimeImport = { runtimeBundleLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                     onDismissPostUpdateImport = {
                         showPostUpdateImport = false
                         context.getSharedPreferences("honk_app_update", android.content.Context.MODE_PRIVATE)
@@ -645,6 +705,11 @@ private fun ConfigPage(
     validating: Boolean,
     dirty: Boolean,
     showPostUpdateImport: Boolean,
+    runtimeReady: Boolean,
+    runtimeBusy: Boolean,
+    runtimeMessage: String,
+    onOnlineRuntimeImport: () -> Unit,
+    onLocalRuntimeImport: () -> Unit,
     onDismissPostUpdateImport: () -> Unit,
     onPostUpdateImport: () -> Unit,
     onConfigChange: (String) -> Unit,
@@ -661,6 +726,27 @@ private fun ConfigPage(
                 Text(if (dirty) "有未保存的修改" else "/data/adb/honk-only/config.dae", fontSize = 11.sp, color = if (dirty) Blue else Muted)
             }
             IconButton(onClick = onLoad) { Icon(Icons.Rounded.Refresh, "重新读取") }
+        }
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Core 运行环境", fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
+                    Text(if (runtimeReady) "已安装" else "未安装", color = if (runtimeReady) Color(0xFF159B72) else Muted, fontSize = 12.sp)
+                }
+                Text(
+                    "APK 仅包含控制界面，不内置 Core。首次使用或升级 Core 时，可在线获取最新稳定版，或导入本地 ZIP 运行包。导入前会校验 SHA-256 与 ARM64 架构。",
+                    color = Muted, fontSize = 11.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onOnlineRuntimeImport, enabled = !runtimeBusy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Rounded.CloudDownload, null); Spacer(Modifier.width(4.dp)); Text("在线导入")
+                    }
+                    OutlinedButton(onClick = onLocalRuntimeImport, enabled = !runtimeBusy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Rounded.FolderOpen, null); Spacer(Modifier.width(4.dp)); Text("本地导入")
+                    }
+                }
+                if (runtimeMessage.isNotBlank()) Text(runtimeMessage.lineSequence().firstOrNull().orEmpty(), color = Muted, fontSize = 10.sp, maxLines = 2)
+            }
         }
         if (showPostUpdateImport) {
             Card(
@@ -750,7 +836,7 @@ private fun ConfigPage(
                 Text("校检并保存")
             }
         }
-        Text("保存前会先调用内置 Honk Core 执行配置检查；检查失败不会覆盖当前配置。", color = Muted, fontSize = 10.sp)
+        Text("保存前会先调用已导入的 Honk Core 执行配置检查；检查失败不会覆盖当前配置。", color = Muted, fontSize = 10.sp)
     }
 }
 
