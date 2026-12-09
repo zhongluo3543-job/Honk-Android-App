@@ -35,12 +35,36 @@ object RootRuntime {
         val boxbpf = File(runtimeDir, "boxbpf")
         val config = File(runtimeDir, "config.example.dae")
         val normalizedTemplate = File(context.cacheDir, "config.example.normalized.dae")
-        try {
-            require(listOf(core, boxctl, boxbpf, config).all { it.isFile && it.length() > 0L }) {
-                "尚未导入 Core 运行文件。请在配置页选择“在线导入”或“本地导入”。"
+        val stagedReady = listOf(core, boxctl, boxbpf, config).all { it.isFile && it.length() > 0L }
+
+        if (!stagedReady) {
+            // Migration path: an older installation may already have a complete
+            // root runtime even though this shell APK has no private staged copy.
+            val existing = root(
+                """
+                set -eu
+                test -s '$CORE' || { echo '尚未导入 Core 运行包'; exit 1; }
+                test -x '$BOXCTL' || { echo '现有运行环境缺少 boxctl'; exit 1; }
+                test -x '$BIN/boxbpf' || { echo '现有运行环境缺少 boxbpf'; exit 1; }
+                ln -sfn honk-core '$CORE_ENTRY'
+                echo '检测到已有 Core 运行环境，保留现有二进制与配置'
+                """.trimIndent()
+            )
+            if (!existing.ok) {
+                return RootResult(
+                    1,
+                    "尚未导入 Core 运行文件。请在配置页选择“在线导入”或“本地导入”。\n" +
+                        existing.output
+                )
             }
+            val setup = finishRuntimeSetup(context)
+            if (!setup.ok) return setup
+            return RootResult(0, listOf(existing.output, setup.output).filter { it.isNotBlank() }.joinToString("\n"))
+        }
+
+        try {
             val template = config.readText().replace(
-                Regex("data_dir\\s*:\\s*.*"),
+                Regex("data_dir\\\\s*:\\\\s*.*"),
                 "data_dir: '$DATA_DIR'"
             )
             // Keep the checksum-verified imported bundle immutable.
@@ -79,25 +103,31 @@ object RootRuntime {
               cp -p '$HOME/honk/config.dae' '$HOME/honk/config.dae.legacy.bak'
             fi
             ln -sfn ../config.dae '$HOME/honk/config.dae'
-            printf '%s\n' 'Honk 运行文件已部署；monitor 配置路径已对齐'
+            printf '%s\\n' 'Honk 运行文件已部署；monitor 配置路径已对齐'
         """.trimIndent()
         val deployed = root(script)
         if (!deployed.ok) return deployed
+        val setup = finishRuntimeSetup(context)
+        if (!setup.ok) return setup
+        return RootResult(0, listOf(deployed.output, setup.output).filter { it.isNotBlank() }.joinToString("\n"))
+    }
 
+    private fun finishRuntimeSetup(context: Context): RootResult {
         val dataDirMigration = normalizeDataDir()
         if (!dataDirMigration.ok) return dataDirMigration
-        // Runtime deployment must not signal, stop, or restart an already-running Core.
         val database = DatabaseBootstrap.ensure(context, HOME, BIN)
         if (!database.ok) return database
         val bootService = installBootService()
         if (!bootService.ok) return bootService
-        // Opening the UI is read/deploy-only: do not start Core or reconcile
-        // Wi-Fi policy here. The supervisor starts when rules are saved or at boot.
+        // Installing or opening the shell must never start, stop, or restart Core.
         return RootResult(
             0,
-            listOf(deployed.output, dataDirMigration.output, database.output, bootService.output,
-                "应用初始化未启动 Honk Core，也未触发 Wi-Fi 自动规则")
-                .filter { it.isNotBlank() }.joinToString("\n")
+            listOf(
+                dataDirMigration.output,
+                database.output,
+                bootService.output,
+                "应用初始化未启动 Honk Core，也未触发 Wi-Fi 自动规则"
+            ).filter { it.isNotBlank() }.joinToString("\\n")
         )
     }
 
