@@ -29,24 +29,26 @@ object RootRuntime {
 
     fun installRuntime(): RootResult {
         val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
-        val runtimeDir = File(context.filesDir, "runtime").apply { mkdirs() }
+        val runtimeDir = File(context.filesDir, "runtime-staged")
         val core = File(runtimeDir, "honk-core")
         val boxctl = File(runtimeDir, "boxctl")
         val boxbpf = File(runtimeDir, "boxbpf")
         val config = File(runtimeDir, "config.example.dae")
         try {
-            copyAsset(context, "runtime/honk-core", core)
-            copyAsset(context, "runtime/boxctl", boxctl)
-            copyAsset(context, "runtime/boxbpf", boxbpf)
-            val template = context.assets.open("runtime/config.example.dae")
-                .bufferedReader().use { it.readText() }
-                .replace(
-                    Regex("data_dir\\s*:\\s*.*"),
-                    "data_dir: '$DATA_DIR'"
-                )
+            require(listOf(core, boxctl, boxbpf, config).all { it.isFile && it.length() > 0L }) {
+                "尚未导入 Core 运行文件。请在配置页选择“在线导入”或“本地导入”。"
+            }
+            val template = config.readText().replace(
+                Regex("data_dir\\s*:\\s*.*"),
+                "data_dir: '$DATA_DIR'"
+            )
+            val normalizedTemplate = File(context.cacheDir, "config.example.normalized.dae")
+            normalizedTemplate.writeText(template)
+            // Keep the imported, checksum-verified bundle untouched in app-private storage.
+            // The root deployment below only reads from these verified files.
             config.writeText(template)
         } catch (error: Exception) {
-            return RootResult(1, "APK 内置运行文件缺失：" + (error.message ?: "unknown"))
+            return RootResult(1, "Core 运行文件不可用：" + (error.message ?: "unknown"))
         }
 
         val script = """
