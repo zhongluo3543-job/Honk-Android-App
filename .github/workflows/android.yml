@@ -54,6 +54,9 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
+      - name: Check APK project integration
+        run: bash scripts/check-project.sh
+
       - name: Download and verify the latest Core Release runtime
         run: |
           set -euo pipefail
