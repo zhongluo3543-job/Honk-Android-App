@@ -1,36 +1,49 @@
 # 构建与发布
 
-## GitHub Actions
+## APK 构建
 
-在仓库 Actions 中选择 **Build Honk Color APK**，点击 **Run workflow**。工作流只构建 APK，不编译 Core。
+在仓库 Actions 中选择 **Build Honk Color APK**，点击 **Run workflow**。
 
-1. 检出 APK 分支，不初始化任何 Core 子模块。
-2. 下载 `zhongluo3543/honk-android` 最新稳定 Core Release。
-3. 校验 Release 的 SHA256 清单及 ELF64/AArch64 架构。
-4. 使用 Java 17、Gradle 8.13 和 Android SDK 36 构建 APK。
-5. 校验包名、内置 runtime、zipalign 和签名。
-6. 上传 Actions Artifact，并创建带 APK、SHA256 与 Core runtime 版本说明的 GitHub Release。
+1. 仅检出 APK 仓库。
+2. 使用 Java 17、Gradle 8.13 和 Android SDK 36 构建控制壳。
+3. 校验包名、zipalign、APK 签名，并确认 APK 不包含 Core 二进制。
+4. 上传 Actions Artifact，并创建 APK GitHub Release。
 
-如果 Core 仓库尚无完整稳定 Release，APK 工作流会在下载/校验阶段失败，不会偷偷使用旧二进制。
+构建期间不会连接 Core 仓库，不会下载 Core 资产，也不会编译 Rust。Core Release 尚未发布时，APK 仍可正常构建。
+
+## 安装后导入 Core
+
+安装 APK 后进入“配置”页的“Core 运行环境”：
+
+- **在线导入**：获取 `zhongluo3543/honk-android` 最新稳定 Core Release。
+- **本地导入**：从系统文件选择器选择运行包 ZIP。
+
+本地 ZIP 根目录须包含以下文件：
+
+- `honk-android-arm64`
+- `boxctl`
+- `boxbpf`
+- `config.example.dae`
+- `SHA256SUMS.txt`
+
+导入会验证 SHA-256 和 ELF64/AArch64。验证失败不会替换已安装文件。成功后才部署至 `/data/adb/honk-only`。Core 版本更新不会覆盖现有配置，也不会自动重启正在运行的 Core；如需切换到新版本，导入后手动重启服务。
 
 ## Core Release 资产契约
 
-必须包含以下准确文件名：
+Core 仓库 Release 必须包含准确文件名：
 
-- `honk-android-arm64`：Android ARM64 Honk Core，供 Doona 自更新使用。
-- `boxctl`：与 Core 同版本的服务管理器。
-- `boxbpf`：与 Core 同版本的 eBPF helper。
-- `config.example.dae`：匹配版本的示例配置。
-- `SHA256SUMS.txt`：覆盖以上四个文件的标准 sha256sum 清单。
+- `honk-android-arm64`
+- `boxctl`
+- `boxbpf`
+- `config.example.dae`
+- `SHA256SUMS.txt`
 
 ## 本地构建
 
-先确保 Core 仓库已经发布完整 Release，然后安装 Java 17、Gradle 8.13 和 Android SDK 36，执行：
+安装 Java 17、Gradle 8.13 和 Android SDK 36，执行：
 
 ```bash
 bash scripts/build-local.sh
 ```
 
-## APK 说明
-
-当前构建为 Android Gradle Debug variant（调试签名），可直接安装但不是用户自有密钥签名的生产版。Release 上传仅表示 GitHub 分发，不代表 Play Store/正式签名。正式发行版需要配置稳定 keystore，密钥不得提交到 Git。
+本地 APK 构建同样不下载 Core。构建为 Debug variant（调试签名）；正式发行版需要稳定 keystore，密钥不得提交到 Git。
