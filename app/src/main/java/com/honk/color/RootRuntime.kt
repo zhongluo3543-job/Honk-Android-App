@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONObject
 
 data class RootResult(val code: Int, val output: String) {
     val ok: Boolean get() = code == 0
@@ -220,6 +221,32 @@ object RootRuntime {
         "if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi"
     )
 
+    /**
+     * The configuration import API is opt-in in Honk. Enable its loopback-only
+     * administrative endpoint so the app can import the saved -c tree into --store db.
+     */
+    private fun ensureNativeApi(content: String): String {
+        if (Regex("(?m)^\\s*native_api\\s*\\{").containsMatchIn(content)) return content
+        val apiBlock = """
+            native_api {
+                enabled: true
+                listen: '127.0.0.1:9527'
+                allow_anonymous_loopback: true
+                config_write: true
+            }
+        """.trimIndent()
+        val experimental = Regex("(?m)^(\\s*)experimental\\s*\\{([\\s\\S]*?)^\\1\\}")
+        val match = experimental.find(content)
+        if (match == null) {
+            return content.trimEnd() + "\\n\\nexperimental {\\n" +
+                apiBlock.prependIndent("    ") + "\\n}\\n"
+        }
+        val indent = match.groupValues[1]
+        val body = match.groupValues[2]
+        val updated = body.trimEnd() + "\\n" + apiBlock.prependIndent(indent + "    ") + "\\n" + indent
+        return content.replaceRange(match.range, indent + "experimental {" + updated + "}")
+    }
+
     private fun normalizeConfigContent(content: String): String? {
         val dataDir = Regex("(?m)^([\\t ]*data_dir[\\t ]*:[\\t ]*).*$")
         val match = dataDir.find(content) ?: return null
@@ -241,11 +268,7 @@ object RootRuntime {
                 }
             }
         }
-        return normalized
-    }
-
-    /**
-     * Imports the just-saved -c config tree into Honk's active SQLite revision.
+        normalized = ensureNativeApi(normalized)\n        return normalized\n    }\n\n    /**\n     * Imports the just-saved -c config tree into Honk's active SQLite revision.
      * The endpoint is loopback-only and enabled by this app's native_api config.
      */
     private fun syncConfigDatabase(): RootResult {
@@ -270,8 +293,46 @@ object RootRuntime {
                 val status = connection.responseCode
                 val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
                     ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (status in 200..299) {
-                    return RootResult(0, "配置已保存并同步到 Core 数据库活动版本")
+                if (status == 202) {
+                    val operationId = try { JSONObject(body).optString("operation_id") } catch (_: Exception) { "" }
+                    if (operationId.isBlank()) {
+                        return RootResult(1, "Core 已接收配置导入，但未返回 operation_id：${body.take(300)}")
+                    }
+                    repeat(60) {
+                        var poll: HttpURLConnection? = null
+                        try {
+                            poll = (URL("http://127.0.0.1:9527/api/v1/operations/$operationId")
+                                .openConnection() as HttpURLConnection).apply {
+                                requestMethod = "GET"
+                                connectTimeout = 1500
+                                readTimeout = 3000
+                            }
+                            val pollStatus = poll.responseCode
+                            val pollBody = (if (pollStatus in 200..299) poll.inputStream else poll.errorStream)
+                                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                            if (pollStatus !in 200..299) {
+                                lastError = "操作状态查询 HTTP $pollStatus: ${pollBody.take(250)}"
+                            } else {
+                                val result = JSONObject(pollBody)
+                                when (result.optString("status")) {
+                                    "succeeded" -> return RootResult(0, "配置已导入并激活到 Core 数据库活动版本")
+                                    "failed" -> {
+                                        val error = result.optJSONObject("error")
+                                        return RootResult(1, "Core 配置导入失败：${error?.optString("message") ?: pollBody.take(300)}")
+                                    }
+                                }
+                            }
+                        } catch (error: Exception) {
+                            lastError = error.message ?: error.javaClass.simpleName
+                        } finally {
+                            poll?.disconnect()
+                        }
+                        try { Thread.sleep(500) } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return RootResult(1, "等待 Core 配置导入完成时被中断")
+                        }
+                    }
+                    return RootResult(1, "Core 已接收配置导入，但等待激活超时：$lastError")
                 }
                 lastError = "HTTP $status: " + body.take(300)
                 if (status in 400..499) return RootResult(1, "配置文件已保存，但 Core 数据库同步被拒绝：$lastError")
