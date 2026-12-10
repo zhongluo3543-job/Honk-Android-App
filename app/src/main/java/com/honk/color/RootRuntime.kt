@@ -238,12 +238,12 @@ object RootRuntime {
         val experimental = Regex("(?m)^(\\s*)experimental\\s*\\{([\\s\\S]*?)^\\1\\}")
         val match = experimental.find(content)
         if (match == null) {
-            return content.trimEnd() + "\\n\\nexperimental {\\n" +
-                apiBlock.prependIndent("    ") + "\\n}\\n"
+            return content.trimEnd() + "\n\nexperimental {\n" +
+                apiBlock.prependIndent("    ") + "\n}\n"
         }
         val indent = match.groupValues[1]
         val body = match.groupValues[2]
-        val updated = body.trimEnd() + "\\n" + apiBlock.prependIndent(indent + "    ") + "\\n" + indent
+        val updated = body.trimEnd() + "\n" + apiBlock.prependIndent(indent + "    ") + "\n" + indent
         return content.replaceRange(match.range, indent + "experimental {" + updated + "}")
     }
 
