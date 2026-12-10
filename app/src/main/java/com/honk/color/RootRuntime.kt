@@ -226,7 +226,28 @@ object RootRuntime {
      * administrative endpoint so the app can import the saved -c tree into --store db.
      */
     private fun ensureNativeApi(content: String): String {
-        if (Regex("(?m)^\\s*native_api\\s*\\{").containsMatchIn(content)) return content
+        val existingApi = Regex("(?m)^(\\s*)native_api\\s*\\{([^}]*)\\}")
+        val existing = existingApi.find(content)
+        if (existing != null) {
+            val indent = existing.groupValues[1] + "    "
+            var body = existing.groupValues[2]
+            val settings = linkedMapOf(
+                "enabled" to "true",
+                "listen" to "'127.0.0.1:9527'",
+                "allow_anonymous_loopback" to "true",
+                "config_write" to "true"
+            )
+            settings.forEach { (key, value) ->
+                val line = Regex("(?m)^([\\t ]*$key[\\t ]*:[\\t ]*).*$")
+                body = if (line.containsMatchIn(body)) {
+                    line.replace(body) { match -> match.groupValues[1] + value }
+                } else {
+                    body.trimEnd() + "\\n" + indent + key + ": " + value
+                }
+            }
+            return content.replaceRange(existing.range,
+                existing.groupValues[1] + "native_api {" + body + "\\n" + existing.groupValues[1] + "}")
+        }
         val apiBlock = """
             native_api {
                 enabled: true
