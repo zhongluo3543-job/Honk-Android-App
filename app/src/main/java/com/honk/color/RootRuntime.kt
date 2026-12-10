@@ -242,11 +242,11 @@ object RootRuntime {
                 body = if (line.containsMatchIn(body)) {
                     line.replace(body) { match -> match.groupValues[1] + value }
                 } else {
-                    body.trimEnd() + "\\n" + indent + key + ": " + value
+                    body.trimEnd() + "\n" + indent + key + ": " + value
                 }
             }
             return content.replaceRange(existing.range,
-                existing.groupValues[1] + "native_api {" + body + "\\n" + existing.groupValues[1] + "}")
+                existing.groupValues[1] + "native_api {" + body + "\n" + existing.groupValues[1] + "}")
         }
         val apiBlock = """
             native_api {
