@@ -268,7 +268,7 @@ object RootRuntime {
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Idempotency-Key", "honk-android-config-${System.currentTimeMillis()}-$it")
                 }
-                connection.outputStream.use { it.write("{\\"replace\\":true}".toByteArray(Charsets.UTF_8)) }
+                connection.outputStream.use { it.write("""{"replace":true}""".toByteArray(Charsets.UTF_8)) }
                 val status = connection.responseCode
                 val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
                     ?.bufferedReader()?.use { it.readText() }.orEmpty()
