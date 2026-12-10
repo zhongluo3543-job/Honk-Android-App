@@ -65,10 +65,8 @@ object RootRuntime {
         }
 
         try {
-            val template = config.readText().replace(
-                Regex("data_dir\\s*:\\s*.*"),
-                "data_dir: '$DATA_DIR'"
-            )
+            val template = normalizeConfigContent(config.readText())
+                ?: throw IllegalStateException("config.example.dae 中未找到 global.data_dir")
             // Keep the checksum-verified imported bundle immutable.
             normalizedTemplate.writeText(template)
         } catch (error: Exception) {
