@@ -9,10 +9,7 @@ import java.util.zip.ZipOutputStream
 
 data class AppBackupSnapshot(
     val config: String,
-    val wifi: WifiServiceSettings,
-    val panelMode: String,
-    val clashUrl: String,
-    val clashSecret: String
+    val wifi: WifiServiceSettings
 )
 
 object BackupArchive {
@@ -30,11 +27,6 @@ object BackupArchive {
                 put("enabled", snapshot.wifi.enabled)
                 put("disconnect_start_connect_stop", ruleJson(snapshot.wifi.disconnectStartConnectStop))
                 put("disconnect_stop_connect_start", ruleJson(snapshot.wifi.disconnectStopConnectStart))
-            })
-            put("panel", JSONObject().apply {
-                put("mode", snapshot.panelMode)
-                put("clash_url", snapshot.clashUrl)
-                put("clash_secret", snapshot.clashSecret)
             })
         }
         return ByteArrayOutputStream().use { bytes ->
@@ -77,21 +69,13 @@ object BackupArchive {
         val config = root.optString("config")
         require(config.isNotBlank() && config.contains("data_dir")) { "备份中缺少有效的 config.dae" }
         val wifiJson = root.getJSONObject("wifi")
-        val panelJson = root.getJSONObject("panel")
-        val mode = panelJson.optString("mode", "doona")
-        require(mode == "doona" || mode == "clash") { "备份中的面板类型无效" }
-        val clashUrl = panelJson.optString("clash_url", "http://127.0.0.1:9090/ui/")
-        val secret = panelJson.optString("clash_secret", "")
         return AppBackupSnapshot(
             config = config,
             wifi = WifiServiceSettings(
                 enabled = wifiJson.optBoolean("enabled", false),
                 disconnectStartConnectStop = parseRule(wifiJson.getJSONObject("disconnect_start_connect_stop")),
                 disconnectStopConnectStart = parseRule(wifiJson.getJSONObject("disconnect_stop_connect_start"))
-            ),
-            panelMode = mode,
-            clashUrl = clashUrl,
-            clashSecret = secret
+            )
         )
     }
 
