@@ -2,6 +2,8 @@ package com.honk.color
 
 import android.content.Context
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 data class RootResult(val code: Int, val output: String) {
     val ok: Boolean get() = code == 0
@@ -192,7 +194,7 @@ object RootRuntime {
         } else {
             "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' boot"
         }
-        return root(
+        val started = root(
             """
             test -x '$BIN/boxctl' || { echo 'boxctl 未安装，请重新打开应用部署运行文件'; exit 1; }
             test -x '$BIN/honk-core' || { echo 'honk-core 未安装'; exit 1; }
@@ -204,6 +206,12 @@ object RootRuntime {
             fi
             $startCommand
             """.trimIndent()
+        )
+        if (!started.ok) return started
+        val synced = syncConfigDatabase()
+        return RootResult(
+            synced.code,
+            listOf(started.output, synced.output).filter { it.isNotBlank() }.joinToString("\n")
         )
     }
     fun stop(): RootResult = root(
@@ -217,8 +225,69 @@ object RootRuntime {
     private fun normalizeConfigContent(content: String): String? {
         val dataDir = Regex("(?m)^([\\t ]*data_dir[\\t ]*:[\\t ]*).*$")
         val match = dataDir.find(content) ?: return null
-        val normalizedLine = match.groupValues[1] + "'$DATA_DIR'"
-        return content.replaceRange(match.range, normalizedLine)
+        var normalized = content.replaceRange(match.range, match.groupValues[1] + "'$DATA_DIR'")
+
+        // Honk resolves external_ui as a filesystem path. Make relative dashboard
+        // paths deterministic under global.data_dir so download and ServeDir agree.
+        val externalUi = Regex("(?m)^([\\t ]*external_ui[\\t ]*:[\\t ]*)['\\\"]([^'\\\"]*)['\\\"]")
+        normalized = externalUi.replace(normalized) { item ->
+            val value = item.groupValues[2].trim()
+            if (value.isEmpty() || value.startsWith("/")) {
+                item.value
+            } else {
+                val segments = value.split('/')
+                if (segments.any { it == ".." || it == "." || it.isEmpty() }) {
+                    item.value
+                } else {
+                    item.groupValues[1] + "'$DATA_DIR/$value'"
+                }
+            }
+        }
+        return normalized
+    }
+
+    /**
+     * Imports the just-saved -c config tree into Honk's active SQLite revision.
+     * The endpoint is loopback-only and enabled by this app's native_api config.
+     */
+    private fun syncConfigDatabase(): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return RootResult(0, "配置已保存到文件；Core 当前未运行，将在下次从应用启动服务时同步数据库")
+        }
+        var lastError = "Native API 暂不可用"
+        repeat(8) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/import")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 1500
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Idempotency-Key", "honk-android-config-${System.currentTimeMillis()}-$it")
+                }
+                connection.outputStream.use { it.write("{\\"replace\\":true}".toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status in 200..299) {
+                    return RootResult(0, "配置已保存并同步到 Core 数据库活动版本")
+                }
+                lastError = "HTTP $status: " + body.take(300)
+                if (status in 400..499) return RootResult(1, "配置文件已保存，但 Core 数据库同步被拒绝：$lastError")
+            } catch (error: Exception) {
+                lastError = error.message ?: error.javaClass.simpleName
+            } finally {
+                connection?.disconnect()
+            }
+            try { Thread.sleep(500) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return RootResult(1, "等待 Core 数据库同步时被中断")
+            }
+        }
+        return RootResult(1, "配置文件已保存，但 Core 数据库尚未同步：$lastError。下次从应用启动服务时会再次同步。")
     }
 
     fun validateConfig(content: String): RootResult {
@@ -275,9 +344,11 @@ object RootRuntime {
             )
             if (!saved.ok) return saved
             val normalized = normalizeDataDir()
+            if (!normalized.ok) return normalized
+            val synced = syncConfigDatabase()
             RootResult(
-                normalized.code,
-                listOf("配置校检通过", saved.output, normalized.output)
+                synced.code,
+                listOf("配置校检通过", saved.output, normalized.output, synced.output)
                     .filter { it.isNotBlank() }.joinToString("\n")
             )
         } catch (error: Exception) {
