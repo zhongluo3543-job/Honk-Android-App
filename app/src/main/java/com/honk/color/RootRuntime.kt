@@ -289,7 +289,11 @@ object RootRuntime {
                 }
             }
         }
-        normalized = ensureNativeApi(normalized)\n        return normalized\n    }\n\n    /**\n     * Imports the just-saved -c config tree into Honk's active SQLite revision.
+        normalized = ensureNativeApi(normalized)
+        return normalized
+    }
+
+    /**\n     * Imports the just-saved -c config tree into Honk's active SQLite revision.
      * The endpoint is loopback-only and enabled by this app's native_api config.
      */
     private fun syncConfigDatabase(): RootResult {
