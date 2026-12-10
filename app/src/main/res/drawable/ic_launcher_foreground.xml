@@ -4,31 +4,23 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Minimal rounded H monogram in soft pastel tones -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFF4F0E8"
-        android:strokeWidth="9"
-        android:strokeLineCap="round"
-        android:pathData="M18,72 C25,38 51,18 82,24" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFC98B"
+        android:strokeColor="#B8D8E8"
         android:strokeWidth="10"
         android:strokeLineCap="round"
-        android:pathData="M25,86 C31,55 54,36 86,40" />
+        android:pathData="M34,29 L34,79" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFB7D8D0"
-        android:strokeWidth="9"
+        android:strokeColor="#C4DED3"
+        android:strokeWidth="10"
         android:strokeLineCap="round"
-        android:pathData="M18,53 C34,72 59,82 88,73" />
+        android:pathData="M74,29 L74,79" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFD7A6B8"
-        android:strokeWidth="7"
+        android:strokeColor="#D8CDEB"
+        android:strokeWidth="10"
         android:strokeLineCap="round"
-        android:pathData="M39,20 C57,34 68,53 69,82" />
-    <path
-        android:fillColor="#FFFFF4E8"
-        android:pathData="M50,48 C56,42 65,43 70,49 C75,55 73,64 67,68 C61,72 52,69 48,63 C45,58 46,52 50,48 Z" />
+        android:pathData="M34,54 L74,54" />
 </vector>
