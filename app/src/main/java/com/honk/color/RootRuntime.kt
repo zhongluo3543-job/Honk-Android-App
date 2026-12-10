@@ -401,6 +401,23 @@ object RootRuntime {
         }
     }
 
+    private fun restartCoreForConfigImport(): RootResult {
+        val controlEnabled = appContext?.let { DatabaseBootstrap.readWifiSettings(it, HOME).second.enabled } ?: false
+        val startCommand = if (controlEnabled) {
+            "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' up ebpf && " +
+                "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' monitor"
+        } else {
+            "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' boot"
+        }
+        return root(
+            """
+            set -eu
+            '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down || true
+            $startCommand
+            """.trimIndent()
+        )
+    }
+
     fun saveConfig(content: String): RootResult {
         val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
         val normalizedContent = normalizeConfigContent(content)
@@ -425,7 +442,16 @@ object RootRuntime {
             if (!saved.ok) return saved
             val normalized = normalizeDataDir()
             if (!normalized.ok) return normalized
-            val synced = syncConfigDatabase()
+            var synced = syncConfigDatabase()
+            if (!synced.ok && listOf("Connection refused", "Failed to connect", "ECONNREFUSED", "拒绝连接")
+                    .any { synced.output.contains(it, ignoreCase = true) }) {
+                val restarted = restartCoreForConfigImport()
+                if (!restarted.ok) {
+                    return RootResult(1, listOf("配置文件已保存，但 Native API 尚未就绪，Core 自动重启失败", restarted.output)
+                        .filter { it.isNotBlank() }.joinToString("\n"))
+                }
+                synced = syncConfigDatabase()
+            }
             RootResult(
                 synced.code,
                 listOf("配置校检通过", saved.output, normalized.output, synced.output)
