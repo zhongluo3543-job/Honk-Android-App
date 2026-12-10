@@ -7,9 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.saveable.rememberSaveable
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
@@ -75,13 +72,6 @@ private fun HonkApp() {
     var backupBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val panelPrefs = remember { context.getSharedPreferences("honk_panel", android.content.Context.MODE_PRIVATE) }
-    var panelMode by rememberSaveable { mutableStateOf(panelPrefs.getString("mode", "doona") ?: "doona") }
-    var clashPanelUrl by rememberSaveable { mutableStateOf(panelPrefs.getString("clash_url", "http://127.0.0.1:9090/ui/") ?: "http://127.0.0.1:9090/ui/") }
-    var clashPanelSecret by rememberSaveable { mutableStateOf(panelPrefs.getString("clash_secret", "") ?: "") }
-    LaunchedEffect(panelMode, clashPanelUrl, clashPanelSecret) {
-        panelPrefs.edit().putString("mode", panelMode).putString("clash_url", clashPanelUrl).putString("clash_secret", clashPanelSecret).apply()
-    }
 
     val importConfigLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -190,16 +180,13 @@ private fun HonkApp() {
                 val snapshot = AppBackupSnapshot(
                     config = currentConfig.output,
                     wifi = wifiResult.second,
-                    panelMode = panelMode,
-                    clashUrl = clashPanelUrl,
-                    clashSecret = clashPanelSecret
                 )
                 val archive = withContext(Dispatchers.IO) { BackupArchive.encode(snapshot) }
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { it.write(archive) }
                         ?: error("无法写入备份文件")
                 }
-                message = "完整备份已导出（配置、Wi-Fi 规则和面板设置）"
+                message = "完整备份已导出（配置和 Wi-Fi 规则）"
             } catch (error: Exception) {
                 message = "备份失败：" + (error.message ?: "unknown")
             } finally { backupBusy = false }
@@ -277,7 +264,7 @@ private fun HonkApp() {
     }
 
     LaunchedEffect(tab, logSource) {
-        if (tab == 4) {
+        if (tab == 3) {
             logs = withContext(Dispatchers.IO) { HonkServiceController.readLogs(logSource).output }
         }
     }
@@ -319,8 +306,7 @@ private fun HonkApp() {
                     NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Rounded.Home, null) }, label = { Text("首页") })
                     NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Rounded.Wifi, null) }, label = { Text("服务") })
                     NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Rounded.Tune, null) }, label = { Text("配置") })
-                    NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Rounded.Dashboard, null) }, label = { Text("面板") })
-                    NavigationBarItem(tab == 4, { tab = 4 }, icon = { Icon(Icons.Rounded.Terminal, null) }, label = { Text("日志") })
+                    NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Rounded.Terminal, null) }, label = { Text("日志") })
                 }
             }
         ) { padding ->
@@ -452,10 +438,6 @@ private fun HonkApp() {
                         }
                     }
                 )
-                3 -> PanelPage(
-                    Modifier.padding(padding), panelMode, clashPanelUrl, clashPanelSecret,
-                    { panelMode = it }, { clashPanelUrl = it }, { clashPanelSecret = it }
-                )
                 else -> LogsPage(
                     Modifier.padding(padding),
                     logs = logs,
@@ -475,7 +457,7 @@ private fun HonkApp() {
             AlertDialog(
                 onDismissRequest = { pendingBackup = null },
                 title = { Text("确认恢复备份？") },
-                text = { Text("将覆盖当前 config.dae、Wi-Fi 触发规则和面板设置。现有配置会由系统保留为 config.dae.bak。此操作不会安装或替换 Core，也不会自动重启 Honk。") },
+                text = { Text("将覆盖当前 config.dae 和 Wi-Fi 触发规则。现有配置会由系统保留为 config.dae.bak。此操作不会安装或替换 Core，也不会自动重启 Honk。") },
                 confirmButton = {
                     TextButton(
                         enabled = !backupBusy,
@@ -490,15 +472,12 @@ private fun HonkApp() {
                                     if (!configResult.ok) error("配置恢复失败：\n" + configResult.output)
                                     val wifiResult = withContext(Dispatchers.IO) { HonkServiceController.saveWifiSettings(backup.wifi) }
                                     if (!wifiResult.ok) error("配置已恢复，但 Wi-Fi 规则恢复失败：\n" + wifiResult.output)
-                                    panelMode = backup.panelMode
-                                    clashPanelUrl = backup.clashUrl
-                                    clashPanelSecret = backup.clashSecret
                                     config = backup.config
                                     trafficConfig = backup.config
                                     wifiSettings = backup.wifi
                                     configDirty = false
                                     validation = "备份恢复完成"
-                                    message = "配置、Wi-Fi 规则和面板设置已恢复；Honk Core 未自动重启"
+                                    message = "配置和 Wi-Fi 规则已恢复；Honk Core 未自动重启"
                                 } catch (error: Exception) {
                                     message = "恢复未完全完成：" + (error.message ?: "unknown")
                                 } finally { backupBusy = false }
@@ -602,10 +581,7 @@ private fun HomePage(
                 Text("数据来自 Honk 本机 Clash API · 约 1 秒刷新", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            InfoTile("Core", "安装后导入", Icons.Rounded.Memory, Modifier.weight(1f))
-            InfoTile("管理面板", "Doona 内置", Icons.Rounded.Dashboard, Modifier.weight(1f))
-        }
+        InfoTile("Core", "安装后导入", Icons.Rounded.Memory, Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -971,55 +947,6 @@ private fun ConfigPage(
             }
         }
         Text("保存前会先调用已导入的 Honk Core 执行配置检查；检查失败不会覆盖当前配置。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun PanelPage(
-    modifier: Modifier, mode: String, clashUrl: String, clashSecret: String,
-    onModeChange: (String) -> Unit, onClashUrlChange: (String) -> Unit, onClashSecretChange: (String) -> Unit
-) {
-    val selectedUrl = if (mode == "doona") "http://127.0.0.1:9527/ui/" else clashUrl.trim()
-    val validClashUrl = runCatching {
-        val uri = Uri.parse(selectedUrl)
-        (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()
-    }.getOrDefault(false)
-    Column(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("管理面板", fontSize = 23.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(selected = mode == "doona", onClick = { onModeChange("doona") }, label = { Text("Doona") })
-                Spacer(Modifier.width(8.dp))
-                FilterChip(selected = mode == "clash", onClick = { onModeChange("clash") }, label = { Text("Clash") })
-            }
-            if (mode == "clash") {
-                OutlinedTextField(value = clashUrl, onValueChange = onClashUrlChange, modifier = Modifier.fillMaxWidth(), label = { Text("Clash Dashboard 地址") }, placeholder = { Text("http://127.0.0.1:9090/ui/") }, singleLine = true)
-                OutlinedTextField(value = clashSecret, onValueChange = onClashSecretChange, modifier = Modifier.fillMaxWidth(), label = { Text("访问密钥（可留空）") }, placeholder = { Text("手动填写，不会自动读取配置") }, singleLine = true)
-                Text("地址和密钥由你手动填写并保存在本机。请确保 Core 已启用 Clash API，并配置了可访问的 Dashboard 页面。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-            } else {
-                Text("Doona · http://127.0.0.1:9527/ui/", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-            }
-        }
-        if (mode == "doona" || validClashUrl) {
-            AndroidView(modifier = Modifier.fillMaxSize(), factory = { viewContext ->
-                WebView(viewContext).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadsImagesAutomatically = true
-                    webViewClient = WebViewClient()
-                    webChromeClient = WebChromeClient()
-                }
-            }, update = { webView ->
-                val target = if (mode == "doona") "http://127.0.0.1:9527/ui/" else selectedUrl
-                val headers = if (mode == "clash" && clashSecret.isNotBlank()) mapOf("Authorization" to "Bearer " + clashSecret.trim()) else emptyMap()
-                val signature = target + "|" + clashSecret
-                if (webView.tag != signature) { webView.tag = signature; webView.loadUrl(target, headers) }
-            })
-        } else {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("请填写有效的 Clash Dashboard HTTP/HTTPS 地址", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
     }
 }
 
