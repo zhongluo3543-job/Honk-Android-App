@@ -30,6 +30,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -814,6 +818,7 @@ private fun ConfigPage(
     onValidate: () -> Unit,
     onSave: () -> Unit
 ) {
+    var expandedEditor by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -915,14 +920,30 @@ private fun ConfigPage(
                 Text(if (validating) "正在调用 Honk Core 校检…" else validation, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
             }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("配置编辑器", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text("${config.count { it == '\\n' } + 1} 行 · ${config.length} 字符", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            }
+            TextButton(onClick = { expandedEditor = true }) {
+                Icon(Icons.Rounded.Edit, null)
+                Spacer(Modifier.width(4.dp))
+                Text("全屏编辑")
+            }
+        }
         OutlinedTextField(
             value = config,
             onValueChange = onConfigChange,
-            modifier = Modifier.fillMaxWidth().height(320.dp),
+            modifier = Modifier.fillMaxWidth().height(280.dp),
             placeholder = { Text("导入 config.dae 后在此编辑") },
-            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-            shape = RoundedCornerShape(18.dp),
-            minLines = 12
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                lineHeight = 20.sp
+            ),
+            shape = RoundedCornerShape(16.dp),
+            minLines = 8,
+            maxLines = Int.MAX_VALUE,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrect = false)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
@@ -947,6 +968,59 @@ private fun ConfigPage(
             }
         }
         Text("保存前会先调用已导入的 Honk Core 执行配置检查；检查失败不会覆盖当前配置。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+    }
+    if (expandedEditor) {
+        Dialog(
+            onDismissRequest = { expandedEditor = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    Modifier.fillMaxSize().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("编辑 config.dae", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("${config.count { it == '\\n' } + 1} 行 · ${config.length} 字符", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        }
+                        TextButton(onClick = { expandedEditor = false }) { Text("完成") }
+                    }
+                    OutlinedTextField(
+                        value = config,
+                        onValueChange = onConfigChange,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        placeholder = { Text("在此编辑完整 config.dae") },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            lineHeight = 21.sp
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        minLines = 18,
+                        maxLines = Int.MAX_VALUE,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrect = false)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onValidate,
+                            enabled = !validating && config.isNotBlank(),
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text(if (validating) "校检中…" else "校检配置") }
+                        Button(
+                            onClick = onSave,
+                            enabled = !validating && config.isNotBlank(),
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(4.dp)); Text("校检并保存") }
+                    }
+                }
+            }
+        }
     }
 }
 
