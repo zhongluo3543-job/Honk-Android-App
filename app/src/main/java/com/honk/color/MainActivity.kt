@@ -922,7 +922,7 @@ private fun ConfigPage(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("配置编辑器", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text("配置编辑器 · 支持多行编辑", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Text("${config.count { it == '\\n' } + 1} 行 · ${config.length} 字符", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
             TextButton(onClick = { expandedEditor = true }) {
