@@ -4,11 +4,17 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Soft flowing ribbon forms a distinctive lowercase h monogram. -->
-    <path
-        android:fillColor="#B9DFFF"
-        android:pathData="M25,79 C31,56 43,39 59,31 C75,22 91,28 98,43 C101,49 100,55 96,61 C92,49 83,44 73,47 C56,52 43,68 35,85 Z" />
-    <path
-        android:fillColor="#65A9F5"
-        android:pathData="M25,80 C29,65 34,42 39,27 C43,15 53,8 64,8 C69,8 72,12 70,18 L60,54 C69,44 80,39 90,42 C102,46 105,57 101,72 L98,82 C96,89 90,93 82,91 C75,89 73,83 75,76 L78,64 C80,57 77,53 72,53 C65,53 59,60 57,70 L54,83 C52,90 46,94 38,91 C30,89 23,86 25,80 Z" />
+    <!-- Keep the monogram inside the adaptive-icon safe zone to avoid launcher-mask clipping. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.68"
+        android:scaleY="0.68">
+        <path
+            android:fillColor="#B9DFFF"
+            android:pathData="M25,79 C31,56 43,39 59,31 C75,22 91,28 98,43 C101,49 100,55 96,61 C92,49 83,44 73,47 C56,52 43,68 35,85 Z" />
+        <path
+            android:fillColor="#65A9F5"
+            android:pathData="M25,80 C29,65 34,42 39,27 C43,15 53,8 64,8 C69,8 72,12 70,18 L60,54 C69,44 80,39 90,42 C102,46 105,57 101,72 L98,82 C96,89 90,93 82,91 C75,89 73,83 75,76 L78,64 C80,57 77,53 72,53 C65,53 59,60 57,70 L54,83 C52,90 46,94 38,91 C30,89 23,86 25,80 Z" />
+    </group>
 </vector>
