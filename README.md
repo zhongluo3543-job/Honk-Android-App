@@ -1,35 +1,36 @@
 # Honk Color Android
 
-Android 端 Honk Root 控制应用，包名固定为 `com.honk.color`。
+Android Root 控制应用，包名为 `com.honk.color`。App 与 Core 是两个独立仓库、独立 GitHub Actions 工作流。
 
-## 功能
+## 运行方式
 
 - APK 是轻量控制壳，不内置 Honk Core、boxctl 或 boxbpf。
-- 安装后在“配置”页选择“在线导入”获取 Core 仓库最新稳定 Release，或“本地导入”选择 Core 运行包 ZIP。
-- 导入时验证 SHA-256 和 ELF64/AArch64，校验通过后才部署到 `/data/adb/honk-only`。
-- 首次部署不会覆盖已有 `config.dae`；已有用户配置和数据库保留。
-- DAE 配置导入/导出、文本编辑、Honk Core 校检。
-- 使用 boxctl 统一管理状态、启动、停止和 Wi-Fi 自动策略。
-- 首页状态简化、实时流量趋势、运行日志和 Doona 面板。
-- 服务页提供手动启停及两组配对 Wi-Fi 触发规则。
-- 不修改 Android Private DNS。
+- 在配置页在线导入 Core Release，或导入本地 ARM64 runtime ZIP。
+- 在线来源：[Core 最新正式 Release](https://github.com/zhongluo3543-job/honk-android/releases/latest)。
+- 导入时校验 SHA-256 与 ELF64/AArch64；通过后才部署到 `/data/adb/honk-only`。
+- 首次部署不会覆盖现有 `config.dae` 或数据库。
+- 配置先在编辑区校检，保存后写入文件；Core 正在运行时还需确认 Native API 返回活动配置已同步。同步失败时应按 UI 提示处理，不要把文件保存误认为流量路径已经更新。
+- 服务控制使用 boxctl 统一管理 Core 状态、启停与 Wi-Fi 规则；不修改 Android Private DNS。
 
-## 双仓库职责
+## IPv6
 
-- Core：`zhongluo3543/honk-android` 的 `core-release-pipeline`，负责同步上游、Android 适配、Core 编译和 Core Release。
-- APK：本仓库 `apk-release-pipeline`，只编译控制壳，不下载、不编译、不打包 Core。
+Core 的 eBPF 数据路径和 GeoIP 路由支持 IPv4/IPv6，接口 watcher 监听 IPv6 地址与路由事件，WAN 转发时会尝试保留 RA 接收。但 Android/运营商仍须提供可用 IPv6 地址和默认路由，且设备上的 WAN 接口必须被 Core 正确识别和绑定。`dns.ipversion_prefer` 只设置 DNS/拨号地址偏好，不会启用 IPv6 接管。
 
-## 本地 Core 导入包格式
+IPv6-only 或 Android 多网络设备若无法由 IPv4 默认路由探测出 WAN，可在 Core 配置中填写实机确认的接口名。变更前先备份配置，并分别验证 Wi-Fi、蜂窝网络、IPv6 DNS、私网路由及切网后绑定状态。详见 [Core Android IPv6 指南](https://github.com/zhongluo3543-job/honk-android/blob/core-release-pipeline/src/doc/zh/operations/android-ipv6.md) 和可选 [IPv6 routing 规则片段](https://github.com/zhongluo3543-job/honk-android/blob/core-release-pipeline/config/android-ipv6-routing.dae)。规则片段必须合并进现有顶层 `routing` 的前部；不要放到 `fallback` 之后。
 
-ZIP 根目录必须包含：
+## Core 运行包格式
+
+Core Release 单独发布以下文件：
+
 - `honk-android-arm64`
 - `boxctl`
 - `boxbpf`
 - `config.example.dae`
 - `SHA256SUMS.txt`
+- `honk-android-runtime-arm64.zip`，包含上述五个文件，位于 ZIP 根目录
 
-SHA256 清单须覆盖前三个 ARM64 二进制及配置模板。也可直接使用 Core Release 的资产打包成 ZIP；文件名必须保持一致。
+本地 ZIP 必须使用同样文件名，校验清单覆盖 Core、boxctl、boxbpf 和配置模板。
 
 ## 构建
 
-GitHub → Actions → **Build Honk Color APK** → **Run workflow**。构建产物上传 Actions Artifact 和 GitHub Release。当前 Release 使用 Debug 签名，不是正式生产签名版本。
+GitHub Actions → **Build Honk Color APK**。工作流应使用仓库配置的 `self-hosted` runner 和预装 Android SDK，不应切换到现有服务器或 GitHub-hosted runner。它执行项目检查、单元测试、APK 构建和发布。签名构建需要配置仓库 Secrets；缺失时工作流会在密钥检查步骤停止。
