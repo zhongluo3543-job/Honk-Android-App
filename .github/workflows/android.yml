@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android:
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Checkout APK source only
@@ -29,33 +29,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Locate preinstalled Android SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            SDKMANAGER="$(find "$SDK_ROOT" -type f -name sdkmanager -perm -u+x -print -quit 2>/dev/null || true)"
-            if [ -z "$SDKMANAGER" ]; then
-              echo "Android SDK command-line tools not found under $SDK_ROOT" >&2
-              exit 1
-            fi
-            SDKMANAGER_DIR="$(dirname "$SDKMANAGER")"
-          else
-            SDKMANAGER_DIR="$SDK_ROOT/cmdline-tools/latest/bin"
-          fi
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDKMANAGER_DIR" >> "$GITHUB_PATH"
-          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          "$SDKMANAGER_DIR/sdkmanager" --version
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Install Android SDK components
-        shell: bash
-        run: |
-          set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
       - name: Check APK shell project
         run: bash scripts/check-project.sh
@@ -99,11 +77,10 @@ jobs:
           APP_VERSION_NAME="1.0.0-build.${GITHUB_RUN_NUMBER}"
           echo "APP_VERSION_CODE=$APP_VERSION_CODE" >> "$GITHUB_ENV"
           echo "APP_VERSION_NAME=$APP_VERSION_NAME" >> "$GITHUB_ENV"
-          gradle --version
           gradle --no-daemon --stacktrace \
             -PhonkVersionCode="$APP_VERSION_CODE" \
             -PhonkVersionName="$APP_VERSION_NAME" \
-            :app:assembleDebug
+            :app:testDebugUnitTest :app:assembleDebug
 
       - name: Verify APK and prepare release files
         shell: bash
@@ -114,7 +91,7 @@ jobs:
           mkdir -p dist
           cp "$APK" "dist/Honk-Color-${APP_VERSION_NAME}-arm64-debug.apk"
           sha256sum "dist/Honk-Color-${APP_VERSION_NAME}-arm64-debug.apk" | tee dist/SHA256SUMS.txt
-          printf 'runtime_mode=post_install_import\ncore_repository=zhongluo3543-job/honk-android\n' > dist/RUNTIME-IMPORT.txt
+          printf 'runtime_mode=post_install_import\ncore_repository=zhongluo3543-job/honk-android\ncore_release=https://github.com/zhongluo3543-job/honk-android/releases/latest\n' > dist/RUNTIME-IMPORT.txt
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
