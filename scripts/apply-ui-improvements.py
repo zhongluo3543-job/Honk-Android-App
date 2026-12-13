@@ -4,7 +4,7 @@ path = Path("app/src/main/java/com/honk/color/MainActivity.kt")
 text = path.read_text()
 
 # The workflow commits transformed Kotlin back to this branch, so a rerun must be a no-op.
-if "val visibleLogs = if (expanded) logs else logs.lineSequence().takeLast(28).joinToString(\"\\n\")" in text:
+if "val visibleLogs = if (expanded) logs else logs.lines().takeLast(28).joinToString(\"\\n\")" in text:
     text = text.replace("logs.lineSequence().takeLast(28)", "logs.lines().takeLast(28)")
     text = text.replace(
         'Box {\n                TextButton(onClick = { expanded = true })',
