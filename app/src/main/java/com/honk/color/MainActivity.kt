@@ -1047,6 +1047,7 @@ private fun LogsPage(
     onRefresh: () -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val sources = listOf("all" to "全部日志", "core" to "Core 日志", "service" to "服务日志", "monitor" to "监控日志", "boot" to "启动日志")
     Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1056,8 +1057,8 @@ private fun LogsPage(
                 Text(sources.firstOrNull { it.first == source }?.second ?: "全部日志", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
             Box {
-                TextButton(onClick = { expanded = true }) { Text(sources.firstOrNull { it.first == source }?.second ?: "选择日志") }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                TextButton(onClick = { menuExpanded = true }) { Text(sources.firstOrNull { it.first == source }?.second ?: "选择日志") }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     sources.forEach { (key, title) -> DropdownMenuItem(text = { Text(title) }, onClick = { onSourceChange(key); expanded = false }) }
                 }
             }
@@ -1069,7 +1070,7 @@ private fun LogsPage(
                 Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (expanded) "收起日志" else "展开日志")
             }
         }
-        val visibleLogs = if (expanded) logs else logs.lineSequence().takeLast(28).joinToString("\n")
+        val visibleLogs = if (expanded) logs else logs.lines().takeLast(28).joinToString("\n")
         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxSize()) {
             Text(
                 visibleLogs,
