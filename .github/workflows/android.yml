@@ -23,6 +23,23 @@ jobs:
           fetch-depth: 0
           ref: apk-release-pipeline
 
+      - name: Apply reviewed UI patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          PATCH=patches/ui-improvements.patch
+          if [ -s "$PATCH" ]; then
+            git apply --check "$PATCH"
+            git apply "$PATCH"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app/src/main/java/com/honk/color/MainActivity.kt
+            if ! git diff --cached --quiet; then
+              git commit -m "fix(ui): distinguish config save and compact logs [skip ci]"
+              git push origin HEAD:apk-release-pipeline
+            fi
+          fi
+
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
