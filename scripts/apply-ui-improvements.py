@@ -3,6 +3,27 @@ from pathlib import Path
 path = Path("app/src/main/java/com/honk/color/MainActivity.kt")
 text = path.read_text()
 
+# The workflow commits transformed Kotlin back to this branch, so a rerun must be a no-op.
+if "val visibleLogs = if (expanded) logs else logs.lineSequence().takeLast(28).joinToString(\"\\n\")" in text:
+    text = text.replace("logs.lineSequence().takeLast(28)", "logs.lines().takeLast(28)")
+    text = text.replace(
+        'Box {\n                TextButton(onClick = { expanded = true })',
+        'Box {\n                TextButton(onClick = { menuExpanded = true })'
+    )
+    text = text.replace(
+        'DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false })',
+        'DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false })'
+    )
+    text = text.replace('onChange(key); expanded = false', 'onChange(key); menuExpanded = false')
+    if "var menuExpanded by rememberSaveable { mutableStateOf(false) }" not in text:
+        text = text.replace(
+            'var expanded by rememberSaveable { mutableStateOf(false) }\n    val clipboard = LocalClipboardManager.current',
+            'var expanded by rememberSaveable { mutableStateOf(false) }\n    var menuExpanded by rememberSaveable { mutableStateOf(false) }\n    val clipboard = LocalClipboardManager.current'
+        )
+    path.write_text(text)
+    print("UI changes already applied; normalized Kotlin compatibility and menu state")
+    raise SystemExit(0)
+
 def replace_once(old: str, new: str) -> None:
     global text
     count = text.count(old)
@@ -52,6 +73,7 @@ replace_once(
 '''    var expanded by remember { mutableStateOf(false) }
     val sources = listOf("all" to "全部日志", "core" to "Core 日志", "service" to "服务日志", "monitor" to "监控日志", "boot" to "启动日志")''',
 '''    var expanded by rememberSaveable { mutableStateOf(false) }
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val sources = listOf("all" to "全部日志", "core" to "Core 日志", "service" to "服务日志", "monitor" to "监控日志", "boot" to "启动日志")'''
 )
@@ -76,7 +98,7 @@ replace_once(
                 Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (expanded) "收起日志" else "展开日志")
             }
         }
-        val visibleLogs = if (expanded) logs else logs.lineSequence().takeLast(28).joinToString("\\n")
+        val visibleLogs = if (expanded) logs else logs.lines().takeLast(28).joinToString("\\n")
         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxSize()) {
             Text(
                 visibleLogs,
@@ -90,6 +112,20 @@ replace_once(
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
             )
         }'''
+)
+replace_once(
+'''            Box {
+                TextButton(onClick = { expanded = true }) { Text(sources.firstOrNull { it.first == source }?.second ?: "选择日志") }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    sources.forEach { (key, title) -> DropdownMenuItem(text = { Text(title) }, onClick = { onSourceChange(key); expanded = false }) }
+                }
+            }''',
+'''            Box {
+                TextButton(onClick = { menuExpanded = true }) { Text(sources.firstOrNull { it.first == source }?.second ?: "选择日志") }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    sources.forEach { (key, title) -> DropdownMenuItem(text = { Text(title) }, onClick = { onSourceChange(key); menuExpanded = false }) }
+                }
+            }'''
 )
 path.write_text(text)
 print("Applied config-save status and compact/copy log changes")
