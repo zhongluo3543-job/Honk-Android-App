@@ -6,6 +6,8 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -429,16 +431,28 @@ private fun HonkApp() {
                     onSave = {
                         scope.launch {
                             busy = true
-                            val result = withContext(Dispatchers.IO) { HonkServiceController.saveConfig(config) }
-                            message = result.output
-                            if (result.ok) {
-                                configDirty = false
-                                trafficConfig = config
-                                validation = "校检通过 · 已保存"
-                            } else {
-                                validation = "校检失败，未保存：" + result.output.lineSequence().firstOrNull().orEmpty().take(120)
+                            try {
+                                val result = withContext(Dispatchers.IO) { HonkServiceController.saveConfig(config) }
+                                message = result.output
+                                val fileSaved = result.output.contains("配置文件已保存") || result.output.contains("配置已保存")
+                                if (result.ok) {
+                                    configDirty = false
+                                    trafficConfig = config
+                                    validation = if (result.output.contains("Core 当前未运行")) {
+                                        "校检通过 · 配置已保存；Core 未运行"
+                                    } else "校检通过 · 已保存"
+                                } else if (fileSaved) {
+                                    configDirty = false
+                                    trafficConfig = config
+                                    validation = "配置文件已保存；Core 数据库同步失败"
+                                } else {
+                                    validation = if (result.output.contains("校检失败")) {
+                                        "校检失败，未保存：" + result.output.lineSequence().firstOrNull().orEmpty().take(120)
+                                    } else "保存失败：" + result.output.lineSequence().firstOrNull().orEmpty().take(120)
+                                }
+                            } finally {
+                                busy = false
                             }
-                            busy = false
                         }
                     }
                 )
@@ -1032,7 +1046,8 @@ private fun LogsPage(
     onSourceChange: (String) -> Unit,
     onRefresh: () -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     val sources = listOf("all" to "全部日志", "core" to "Core 日志", "service" to "服务日志", "monitor" to "监控日志", "boot" to "启动日志")
     Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1047,14 +1062,24 @@ private fun LogsPage(
                 }
             }
             IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "刷新日志") }
+            IconButton(onClick = { clipboard.setText(AnnotatedString(logs)) }, enabled = logs.isNotBlank()) {
+                Icon(Icons.Rounded.ContentCopy, "复制日志")
+            }
+            IconButton(onClick = { expanded = !expanded }) {
+                Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (expanded) "收起日志" else "展开日志")
+            }
         }
+        val visibleLogs = if (expanded) logs else logs.lineSequence().takeLast(28).joinToString("\n")
         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxSize()) {
             Text(
-                logs,
-                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+                visibleLogs,
+                modifier = if (expanded) Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp)
+                    else Modifier.fillMaxSize().padding(14.dp),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
+                maxLines = if (expanded) Int.MAX_VALUE else 28,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
             )
         }
