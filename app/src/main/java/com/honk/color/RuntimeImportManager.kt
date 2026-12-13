@@ -16,6 +16,8 @@ import java.util.zip.ZipInputStream
 object RuntimeImportManager {
     private const val REPO = "zhongluo3543-job/honk-android"
     private val required = listOf("honk-android-arm64", "boxctl", "boxbpf", "config.example.dae")
+    private const val MAX_ENTRY_BYTES = 256L * 1024L * 1024L
+    private const val MAX_TOTAL_BYTES = 512L * 1024L * 1024L
 
     fun importLatest(context: Context): String {
         val api = URL("https://api.github.com/repos/$REPO/releases/latest")
@@ -67,16 +69,32 @@ object RuntimeImportManager {
         try {
             ZipInputStream(input).use { zip ->
                 val seen = mutableSetOf<String>()
+                var totalBytes = 0L
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    if (entry.isDirectory) continue
+                    if (entry.isDirectory) {
+                        zip.closeEntry()
+                        continue
+                    }
                     val name = entry.name.substringAfterLast('/')
                     require(name in (required + "SHA256SUMS.txt")) {
                         "压缩包包含不支持的文件：$name"
                     }
                     require(seen.add(name)) { "压缩包重复包含文件：$name" }
                     val target = File(staging, name)
-                    target.outputStream().use { output -> zip.copyTo(output) }
+                    var entryBytes = 0L
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = zip.read(buffer)
+                            if (count < 0) break
+                            entryBytes += count
+                            totalBytes += count
+                            require(entryBytes <= MAX_ENTRY_BYTES) { "压缩包单个文件超过 256 MB：$name" }
+                            require(totalBytes <= MAX_TOTAL_BYTES) { "压缩包解压总量超过 512 MB" }
+                            output.write(buffer, 0, count)
+                        }
+                    }
                     zip.closeEntry()
                 }
             }
@@ -106,7 +124,21 @@ object RuntimeImportManager {
         }
         try {
             require(connection.responseCode in 200..299) { "下载失败 HTTP ${connection.responseCode}" }
-            connection.inputStream.use { input -> destination.outputStream().use { input.copyTo(it) } }
+            val declaredLength = connection.contentLengthLong
+            require(declaredLength <= MAX_ENTRY_BYTES) { "下载文件超过 256 MB：${destination.name}" }
+            var downloaded = 0L
+            connection.inputStream.use { input ->
+                destination.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        downloaded += count
+                        require(downloaded <= MAX_ENTRY_BYTES) { "下载文件超过 256 MB：${destination.name}" }
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
             require(destination.length() > 0L) { "下载文件为空：${destination.name}" }
         } finally {
             connection.disconnect()

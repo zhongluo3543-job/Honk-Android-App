@@ -15,6 +15,7 @@ if "val visibleLogs = if (expanded) logs else logs.lineSequence().takeLast(28).j
         'DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false })'
     )
     text = text.replace('onChange(key); expanded = false', 'onChange(key); menuExpanded = false')
+    text = text.replace('onSourceChange(key); expanded = false', 'onSourceChange(key); menuExpanded = false')
     if "var menuExpanded by rememberSaveable { mutableStateOf(false) }" not in text:
         text = text.replace(
             'var expanded by rememberSaveable { mutableStateOf(false) }\n    val clipboard = LocalClipboardManager.current',

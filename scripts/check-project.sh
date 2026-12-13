@@ -25,6 +25,7 @@ grep -Fq '校检并保存' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'Wi-Fi 触发规则' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'disconnectStartConnectStop' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
 grep -Fq 'disconnectStopConnectStart' app/src/main/java/com/honk/color/DatabaseBootstrap.kt
+grep -Fq 'onSourceChange(key); menuExpanded = false' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'RuntimeImportManager.importLatest' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'RuntimeImportManager.importLocalZip' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'SHA256SUMS.txt' app/src/main/java/com/honk/color/RuntimeImportManager.kt

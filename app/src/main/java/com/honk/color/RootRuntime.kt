@@ -302,6 +302,7 @@ object RootRuntime {
             return RootResult(0, "配置已保存到文件；Core 当前未运行，将在下次从应用启动服务时同步数据库")
         }
         var lastError = "Native API 暂不可用"
+        val idempotencyKey = "honk-android-config-${System.currentTimeMillis()}"
         repeat(8) {
             var connection: HttpURLConnection? = null
             try {
@@ -312,7 +313,7 @@ object RootRuntime {
                     readTimeout = 5000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("Idempotency-Key", "honk-android-config-${System.currentTimeMillis()}-$it")
+                    setRequestProperty("Idempotency-Key", idempotencyKey)
                 }
                 connection.outputStream.use { it.write("""{"replace":true}""".toByteArray(Charsets.UTF_8)) }
                 val status = connection.responseCode
@@ -405,23 +406,6 @@ object RootRuntime {
         }
     }
 
-    private fun restartCoreForConfigImport(): RootResult {
-        val controlEnabled = appContext?.let { DatabaseBootstrap.readWifiSettings(it, HOME).second.enabled } ?: false
-        val startCommand = if (controlEnabled) {
-            "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' up ebpf && " +
-                "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' monitor"
-        } else {
-            "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' boot"
-        }
-        return root(
-            """
-            set -eu
-            '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down || true
-            $startCommand
-            """.trimIndent()
-        )
-    }
-
     fun saveConfig(content: String): RootResult {
         val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
         val normalizedContent = normalizeConfigContent(content)
@@ -446,19 +430,15 @@ object RootRuntime {
             if (!saved.ok) return saved
             val normalized = normalizeDataDir()
             if (!normalized.ok) return normalized
-            var synced = syncConfigDatabase()
-            if (!synced.ok && listOf("Connection refused", "Failed to connect", "ECONNREFUSED", "拒绝连接")
-                    .any { synced.output.contains(it, ignoreCase = true) }) {
-                val restarted = restartCoreForConfigImport()
-                if (!restarted.ok) {
-                    return RootResult(1, listOf("配置文件已保存，但 Native API 尚未就绪，Core 自动重启失败", restarted.output)
-                        .filter { it.isNotBlank() }.joinToString("\n"))
-                }
-                synced = syncConfigDatabase()
+            val synced = syncConfigDatabase()
+            val syncOutput = if (synced.ok) {
+                synced.output
+            } else {
+                synced.output + "\n新配置文件已保存；为避免中断当前网络，应用未自动重启 Core。请检查 Native API，必要时手动重启服务以应用配置。"
             }
             RootResult(
                 synced.code,
-                listOf("配置校检通过", saved.output, normalized.output, synced.output)
+                listOf("配置校检通过", saved.output, normalized.output, syncOutput)
                     .filter { it.isNotBlank() }.joinToString("\n")
             )
         } catch (error: Exception) {

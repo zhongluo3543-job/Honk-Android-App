@@ -1059,7 +1059,7 @@ private fun LogsPage(
             Box {
                 TextButton(onClick = { menuExpanded = true }) { Text(sources.firstOrNull { it.first == source }?.second ?: "选择日志") }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    sources.forEach { (key, title) -> DropdownMenuItem(text = { Text(title) }, onClick = { onSourceChange(key); expanded = false }) }
+                    sources.forEach { (key, title) -> DropdownMenuItem(text = { Text(title) }, onClick = { onSourceChange(key); menuExpanded = false }) }
                 }
             }
             IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "刷新日志") }
