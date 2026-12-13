@@ -14,7 +14,7 @@ import java.util.zip.ZipInputStream
  * config.example.dae and SHA256SUMS.txt at its root.
  */
 object RuntimeImportManager {
-    private const val REPO = "zhongluo3543/honk-android"
+    private const val REPO = "zhongluo3543-job/honk-android"
     private val required = listOf("honk-android-arm64", "boxctl", "boxbpf", "config.example.dae")
 
     fun importLatest(context: Context): String {
@@ -26,6 +26,7 @@ object RuntimeImportManager {
             setRequestProperty("User-Agent", "Honk-Color-Android")
         }
         val release = try {
+            require(connection.responseCode in 200..299) { "获取 Core Release 失败 HTTP ${connection.responseCode}" }
             connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
         } finally {
             connection.disconnect()
@@ -65,6 +66,7 @@ object RuntimeImportManager {
         staging.mkdirs()
         try {
             ZipInputStream(input).use { zip ->
+                val seen = mutableSetOf<String>()
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     if (entry.isDirectory) continue
@@ -72,6 +74,7 @@ object RuntimeImportManager {
                     require(name in (required + "SHA256SUMS.txt")) {
                         "压缩包包含不支持的文件：$name"
                     }
+                    require(seen.add(name)) { "压缩包重复包含文件：$name" }
                     val target = File(staging, name)
                     target.outputStream().use { output -> zip.copyTo(output) }
                     zip.closeEntry()
@@ -121,8 +124,7 @@ object RuntimeImportManager {
         required.forEach { name ->
             val file = File(dir, name)
             require(file.isFile && file.length() > 0L) { "运行包缺少文件：$name" }
-            val expectedHash = expected[name]
-                ?: error("SHA256SUMS.txt 未包含 $name")
+            val expectedHash = expected[name] ?: error("SHA256SUMS.txt 未包含 $name")
             require(sha256(file) == expectedHash) { "$name SHA-256 校验失败" }
         }
         val core = File(dir, "honk-android-arm64")
@@ -145,7 +147,6 @@ object RuntimeImportManager {
             val machine = (bytes[18].toInt() and 0xff) or ((bytes[19].toInt() and 0xff) shl 8)
             require(machine == 183) { "${file.name} 不是 ARM64/AArch64 二进制" }
         }
-        // RootRuntime consumes stable canonical names.
         File(dir, "honk-core").delete()
         require(core.renameTo(File(dir, "honk-core"))) { "无法准备 honk-core" }
         File(dir, "runtime-manifest.txt").writeText(
