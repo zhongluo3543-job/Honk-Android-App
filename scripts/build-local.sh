@@ -7,7 +7,7 @@ bash scripts/check-project.sh
 gradle --no-daemon --stacktrace :app:assembleDebug
 
 APK="app/build/outputs/apk/debug/app-debug.apk"
-bash scripts/verify-apk.sh "$APK"
+ALLOW_DEBUG_APK=1 bash scripts/verify-apk.sh "$APK"
 mkdir -p dist
 cp "$APK" dist/Honk-Color-1.0.0-arm64-debug.apk
 sha256sum dist/Honk-Color-1.0.0-arm64-debug.apk | tee dist/SHA256SUMS.txt

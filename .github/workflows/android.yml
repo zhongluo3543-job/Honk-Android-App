@@ -115,25 +115,25 @@ jobs:
           gradle --no-daemon --stacktrace \
             -PhonkVersionCode="$APP_VERSION_CODE" \
             -PhonkVersionName="$APP_VERSION_NAME" \
-            :app:testDebugUnitTest :app:assembleDebug
+            :app:testDebugUnitTest :app:assembleRelease
 
       - name: Verify APK and prepare release files
         shell: bash
         run: |
           set -euo pipefail
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK=app/build/outputs/apk/release/app-release.apk
           bash scripts/verify-apk.sh "$APK"
           mkdir -p dist
-          cp "$APK" "dist/Honk-Color-${APP_VERSION_NAME}-arm64-debug.apk"
-          sha256sum "dist/Honk-Color-${APP_VERSION_NAME}-arm64-debug.apk" | tee dist/SHA256SUMS.txt
+          cp "$APK" "dist/Honk-Color-${APP_VERSION_NAME}-arm64.apk"
+          sha256sum "dist/Honk-Color-${APP_VERSION_NAME}-arm64.apk" | tee dist/SHA256SUMS.txt
           printf 'runtime_mode=post_install_import\ncore_repository=zhongluo3543-job/honk-android\ncore_release=https://github.com/zhongluo3543-job/honk-android/releases/latest\n' > dist/RUNTIME-IMPORT.txt
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Honk-Color-${{ env.APP_VERSION_NAME }}-arm64-debug
+          name: Honk-Color-${{ env.APP_VERSION_NAME }}-arm64
           path: |
-            dist/Honk-Color-${{ env.APP_VERSION_NAME }}-arm64-debug.apk
+            dist/Honk-Color-${{ env.APP_VERSION_NAME }}-arm64.apk
             dist/SHA256SUMS.txt
             dist/RUNTIME-IMPORT.txt
           if-no-files-found: error
@@ -147,7 +147,7 @@ jobs:
           target_commitish: apk-release-pipeline
           generate_release_notes: true
           files: |
-            dist/Honk-Color-${{ env.APP_VERSION_NAME }}-arm64-debug.apk
+            dist/Honk-Color-${{ env.APP_VERSION_NAME }}-arm64.apk
             dist/SHA256SUMS.txt
             dist/RUNTIME-IMPORT.txt
           fail_on_unmatched_files: true

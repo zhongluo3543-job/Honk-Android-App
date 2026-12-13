@@ -18,6 +18,9 @@ for path in \
 done
 
 grep -Fq 'applicationId = "com.honk.color"' app/build.gradle.kts
+grep -Fq 'getByName("release")' app/build.gradle.kts
+grep -Fq 'assembleRelease' .github/workflows/android.yml
+grep -Fq 'application-debuggable' scripts/verify-apk.sh
 grep -Fq 'android:icon="@mipmap/ic_launcher"' app/src/main/AndroidManifest.xml
 grep -Fq 'HONK_CORE_STATE=' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'importConfigLauncher' app/src/main/java/com/honk/color/MainActivity.kt

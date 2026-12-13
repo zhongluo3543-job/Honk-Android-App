@@ -5,7 +5,7 @@
 - Android applicationId 固定为 `com.honk.color`。
 - APK 仓库只负责 Android App 编译与发布；APK 不包含 Core 二进制，不下载 Core，也不编译 Rust。
 - 安装后由用户在配置页选择在线导入或本地 ZIP 导入 Core runtime。
-- 在线导入读取 `zhongluo3543/honk-android` 最新稳定 Release；本地 ZIP 使用相同资产契约。
+- 在线导入读取 `zhongluo3543-job/honk-android` 最新稳定 Release；本地 ZIP 使用相同资产契约。
 - 导入过程先验证 SHA-256，再验证三个二进制为 ELF64 little-endian AArch64；失败时不部署。
 - 验证通过后存入 App 私有目录，再由 RootRuntime 原子部署到 `/data/adb/honk-only/bin`。
 - Core 工作目录固定为 `/data/adb/honk-only`。Doona 通过 `http://127.0.0.1:9527/ui/` 访问。
@@ -18,7 +18,7 @@
 
 | 仓库 | 职责 |
 |---|---|
-| `zhongluo3543/honk-android` / `core-release-pipeline` | 官方 Honk 同步、Android 适配、Core/boxctl/boxbpf 编译、Core Release |
+| `zhongluo3543-job/honk-android` / `core-release-pipeline` | 官方 Honk 同步、Android 适配、Core/boxctl/boxbpf 编译、Core Release |
 | `zhongluo3543/Honk-Android-App` / `apk-release-pipeline` | 轻量 APK 壳构建与发布；安装后导入 Core |
 
 ## 运行时导入
@@ -40,4 +40,4 @@
 
 ## 构建与发布
 
-GitHub Actions 只检出 APK 仓库，直接执行 Gradle assembleDebug，不访问 Core 仓库、不下载运行时。APK 校验确认包内没有 Core 二进制，然后上传 Artifact 并创建 APK GitHub Release。APK 当前为 Debug variant（调试签名）。
+GitHub Actions 只检出 APK 仓库，直接执行 Gradle assembleRelease，不访问 Core 仓库、不下载运行时。APK 校验确认包内没有 Core 二进制，然后上传 Artifact 并创建 APK GitHub Release。CI 发布使用 Release variant 和固定 keystore；本地脚本仍提供 Debug 构建。

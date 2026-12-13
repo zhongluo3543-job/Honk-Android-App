@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APK="${1:-$ROOT/app/build/outputs/apk/debug/app-debug.apk}"
+APK="${1:-$ROOT/app/build/outputs/apk/release/app-release.apk}"
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 BUILD_TOOLS="36.0.0"
 
@@ -15,9 +15,14 @@ for tool in "$AAPT" "$ZIPALIGN" "$APKSIGNER"; do
   test -x "$tool" || { echo "Required APK verification tool is missing: $tool" >&2; exit 1; }
 done
 
-"$AAPT" dump badging "$APK" | grep -Fq "package: name='com.honk.color'" || {
+BADGING="$("$AAPT" dump badging "$APK")"
+grep -Fq "package: name='com.honk.color'" <<<"$BADGING" || {
   echo "APK applicationId is not com.honk.color" >&2; exit 1;
 }
+if grep -Fq "application-debuggable" <<<"$BADGING" && [ "${ALLOW_DEBUG_APK:-0}" != "1" ]; then
+  echo "Refusing to publish a debuggable APK; CI must build the release variant" >&2
+  exit 1
+fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 unzip -l "$APK" > "$TMP/entries.txt"

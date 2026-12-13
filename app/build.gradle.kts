@@ -46,6 +46,17 @@ android {
                 signingConfig = signingConfigs.getByName("ciShared")
             }
         }
+
+        getByName("release") {
+            // CI release APKs use the same protected keystore as previous builds.
+            // Local release builds fall back to the standard debug key.
+            isMinifyEnabled = false
+            signingConfig = if (!System.getenv("HONK_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfigs.getByName("ciShared")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
     }
 
     buildFeatures { compose = true }
