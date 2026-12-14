@@ -3,6 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+python3 scripts/apply-android17-ui.py
 bash scripts/check-project.sh
 gradle --no-daemon --stacktrace :app:assembleDebug
 
