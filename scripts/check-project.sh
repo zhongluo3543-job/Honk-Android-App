@@ -17,8 +17,12 @@ for path in \
   test -f "$path" || { echo "Missing required file: $path" >&2; exit 1; }
 done
 
+grep -Fq 'compileSdk = 37' app/build.gradle.kts
+grep -Fq 'targetSdk = 37' app/build.gradle.kts
 grep -Fq 'applicationId = "com.honk.color"' app/build.gradle.kts
 grep -Fq 'getByName("release")' app/build.gradle.kts
+grep -Fq 'platforms;android-37' .github/workflows/android.yml
+grep -Fq 'build-tools;37.0.0' .github/workflows/android.yml
 grep -Fq 'assembleRelease' .github/workflows/android.yml
 grep -Fq 'application-debuggable' scripts/verify-apk.sh
 grep -Fq 'android:icon="@mipmap/ic_launcher"' app/src/main/AndroidManifest.xml
