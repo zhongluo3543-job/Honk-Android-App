@@ -4,7 +4,12 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#000000"
-        android:pathData="M30,78 L30,31 C30,24 34,20 41,20 C48,20 52,25 52,32 L52,48 C56,42 62,39 70,39 C84,39 91,48 91,62 L91,78 L78,78 L78,63 C78,55 75,51 68,51 C60,51 55,56 55,64 L55,78 Z" />
+    <!-- All Bezier control points and endpoints fit within the central
+         66dp safe circle after the centered 0.85 scale. -->
+    <group android:pivotX="54" android:pivotY="54"
+        android:scaleX="0.85" android:scaleY="0.85">
+        <path
+            android:fillColor="#000000"
+            android:pathData="M39,30 C44,30 48,29 51,28 L46,51 C50,46 55,43 61,43 C69,43 72,48 70,56 L66,71 C65,75 67,76 71,74 L72,77 C68,81 62,82 58,79 C56,77 57,74 58,70 L62,55 C63,50 62,48 59,48 C53,48 47,55 45,62 L42,73 C41,76 42,77 46,77 L45,80 L30,80 L31,77 C34,77 35,75 36,72 L45,36 C46,33 44,33 39,33 Z" />
+    </group>
 </vector>
