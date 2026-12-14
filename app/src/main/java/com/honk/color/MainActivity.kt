@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -48,6 +49,7 @@ private val Blue = Color(0xFF356AE6)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         RootRuntime.attach(this)
         setContent { HonkApp() }
     }
@@ -76,8 +78,29 @@ private fun HonkApp() {
     var downloadRate by remember { mutableStateOf(0L) }
     var pendingBackup by remember { mutableStateOf<AppBackupSnapshot?>(null) }
     var backupBusy by remember { mutableStateOf(false) }
+    var showStopConfirmation by rememberSaveable { mutableStateOf(false) }
+    var showDiscardConfirmation by rememberSaveable { mutableStateOf(false) }
+    var discardAction by rememberSaveable { mutableStateOf("load") }
+    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    fun reloadConfig() {
+        scope.launch {
+            busy = true
+            try {
+                val loaded = withContext(Dispatchers.IO) { HonkServiceController.readConfig() }
+                if (loaded.ok) {
+                    config = loaded.output
+                    trafficConfig = loaded.output
+                    configDirty = false
+                    validation = "已重新读取"
+                } else message = loaded.output
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     val importConfigLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -259,6 +282,11 @@ private fun HonkApp() {
         busy = false
     }
 
+    LaunchedEffect(message) {
+        val summary = message.lineSequence().firstOrNull { it.isNotBlank() }?.take(180).orEmpty()
+        if (summary.isNotBlank()) snackbarHostState.showSnackbar(summary)
+    }
+
     LaunchedEffect(tab, runtimeReady) {
         if (runtimeReady && (tab == 0 || tab == 1)) {
             while (true) {
@@ -307,6 +335,8 @@ private fun HonkApp() {
     MaterialTheme(colorScheme = appColors) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Rounded.Home, null) }, label = { Text("首页") })
@@ -336,15 +366,7 @@ private fun HonkApp() {
                             busy = false
                         }
                     },
-                    onStop = {
-                        scope.launch {
-                            busy = true
-                            val result = withContext(Dispatchers.IO) { HonkServiceController.stop() }
-                            message = result.output
-                            status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
-                            busy = false
-                        }
-                    }
+                    onStop = { showStopConfirmation = true }
                 )
                 1 -> ServicePage(
                     Modifier.padding(padding),
@@ -371,15 +393,7 @@ private fun HonkApp() {
                             busy = false
                         }
                     },
-                    onStop = {
-                        scope.launch {
-                            busy = true
-                            val result = withContext(Dispatchers.IO) { HonkServiceController.stop() }
-                            message = result.output
-                            status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
-                            busy = false
-                        }
-                    },
+                    onStop = { showStopConfirmation = true },
                     busy = busy
                 )
                 2 -> ConfigPage(
@@ -394,30 +408,48 @@ private fun HonkApp() {
                     runtimeMessage = message,
                     backupBusy = backupBusy,
                     onBackup = { exportBackupLauncher.launch("honk-backup.zip") },
-                    onRestore = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
-                    onOnlineRuntimeImport = { importLatestRuntime() },
-                    onLocalRuntimeImport = { runtimeBundleLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+                    onRestore = {
+                        if (configDirty) {
+                            discardAction = "restore"
+                            showDiscardConfirmation = true
+                        } else importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                    },
+                    onOnlineRuntimeImport = {
+                        if (configDirty) {
+                            discardAction = "online_runtime"
+                            showDiscardConfirmation = true
+                        } else importLatestRuntime()
+                    },
+                    onLocalRuntimeImport = {
+                        if (configDirty) {
+                            discardAction = "local_runtime"
+                            showDiscardConfirmation = true
+                        } else runtimeBundleLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                    },
                     onDismissPostUpdateImport = {
                         showPostUpdateImport = false
                         context.getSharedPreferences("honk_app_update", android.content.Context.MODE_PRIVATE)
                             .edit().putBoolean("post_update_import_pending", false).apply()
                     },
-                    onPostUpdateImport = { importConfigLauncher.launch(arrayOf("*/*")) },
+                    onPostUpdateImport = {
+                        if (configDirty) {
+                            discardAction = "post_update_import"
+                            showDiscardConfirmation = true
+                        } else importConfigLauncher.launch(arrayOf("*/*"))
+                    },
                     onConfigChange = { config = it; configDirty = true },
-                    onImport = { importConfigLauncher.launch(arrayOf("*/*")) },
+                    onImport = {
+                        if (configDirty) {
+                            discardAction = "import"
+                            showDiscardConfirmation = true
+                        } else importConfigLauncher.launch(arrayOf("*/*"))
+                    },
                     onExport = { exportConfigLauncher.launch("config.dae") },
                     onLoad = {
-                        scope.launch {
-                            busy = true
-                            val loaded = withContext(Dispatchers.IO) { HonkServiceController.readConfig() }
-                            if (loaded.ok) {
-                                config = loaded.output
-                                trafficConfig = loaded.output
-                                configDirty = false
-                                validation = "已重新读取"
-                            } else message = loaded.output
-                            busy = false
-                        }
+                        if (configDirty) {
+                            discardAction = "load"
+                            showDiscardConfirmation = true
+                        } else reloadConfig()
                     },
                     onValidate = {
                         scope.launch {
@@ -470,6 +502,53 @@ private fun HonkApp() {
                     }
                 )
             }
+        }
+        if (showStopConfirmation) {
+            AlertDialog(
+                onDismissRequest = { showStopConfirmation = false },
+                title = { Text("停止 Honk 服务？") },
+                text = { Text("停止透明代理后，设备流量将恢复直连。") },
+                confirmButton = {
+                    TextButton(enabled = !busy, onClick = {
+                        showStopConfirmation = false
+                        scope.launch {
+                            busy = true
+                            try {
+                                val result = withContext(Dispatchers.IO) { HonkServiceController.stop() }
+                                message = result.output
+                                status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
+                            } finally { busy = false }
+                        }
+                    }) { Text("停止服务") }
+                },
+                dismissButton = { TextButton(onClick = { showStopConfirmation = false }) { Text("继续运行") } }
+            )
+        }
+        if (showDiscardConfirmation) {
+            AlertDialog(
+                onDismissRequest = { showDiscardConfirmation = false },
+                title = { Text("放弃未保存的修改？") },
+                text = {
+                    Text(
+                        if (discardAction == "restore") {
+                            "将放弃编辑区未保存的修改。选择并确认备份后，会覆盖已保存配置和 Wi-Fi 规则。"
+                        } else "继续后将替换当前编辑区中的配置内容。"
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showDiscardConfirmation = false
+                        when (discardAction) {
+                            "import", "post_update_import" -> importConfigLauncher.launch(arrayOf("*/*"))
+                            "restore" -> importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                            "online_runtime" -> importLatestRuntime()
+                            "local_runtime" -> runtimeBundleLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                            else -> reloadConfig()
+                        }
+                    }) { Text("放弃修改") }
+                },
+                dismissButton = { TextButton(onClick = { showDiscardConfirmation = false }) { Text("继续编辑") } }
+            )
         }
         pendingBackup?.let { backup ->
             AlertDialog(
@@ -839,7 +918,7 @@ private fun ConfigPage(
                 Text("配置管理", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Text(if (dirty) "有未保存的修改" else "/data/adb/honk-only/config.dae", fontSize = 11.sp, color = if (dirty) Blue else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = onLoad) { Icon(Icons.Rounded.Refresh, "重新读取") }
+            IconButton(onClick = onLoad, enabled = !runtimeBusy && !validating) { Icon(Icons.Rounded.Refresh, "重新读取") }
         }
         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -949,6 +1028,7 @@ private fun ConfigPage(
             value = config,
             onValueChange = onConfigChange,
             modifier = Modifier.fillMaxWidth().height(280.dp),
+            enabled = !runtimeBusy && !validating,
             placeholder = { Text("导入 config.dae 后在此编辑") },
             textStyle = MaterialTheme.typography.bodyMedium.copy(
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
@@ -962,7 +1042,7 @@ private fun ConfigPage(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
                 onClick = onValidate,
-                enabled = !validating && config.isNotBlank(),
+                enabled = !runtimeBusy && !validating && config.isNotBlank(),
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -972,7 +1052,7 @@ private fun ConfigPage(
             }
             Button(
                 onClick = onSave,
-                enabled = !validating && config.isNotBlank(),
+                enabled = !runtimeBusy && !validating && config.isNotBlank(),
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -994,7 +1074,7 @@ private fun ConfigPage(
                 color = MaterialTheme.colorScheme.surface
             ) {
                 Column(
-                    Modifier.fillMaxSize().padding(14.dp),
+                    Modifier.fillMaxSize().imePadding().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1008,6 +1088,7 @@ private fun ConfigPage(
                         value = config,
                         onValueChange = onConfigChange,
                         modifier = Modifier.fillMaxWidth().weight(1f),
+                        enabled = !runtimeBusy && !validating,
                         placeholder = { Text("在此编辑完整 config.dae") },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
@@ -1021,13 +1102,13 @@ private fun ConfigPage(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = onValidate,
-                            enabled = !validating && config.isNotBlank(),
+                            enabled = !runtimeBusy && !validating && config.isNotBlank(),
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp)
                         ) { Text(if (validating) "校检中…" else "校检配置") }
                         Button(
                             onClick = onSave,
-                            enabled = !validating && config.isNotBlank(),
+                            enabled = !runtimeBusy && !validating && config.isNotBlank(),
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp)
                         ) { Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(4.dp)); Text("校检并保存") }
