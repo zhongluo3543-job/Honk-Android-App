@@ -2,12 +2,13 @@
 
 ## 构建时自动检查
 
+- [ ] API 37 / Android SDK 37 的 Gradle 构建成功（AGP 9.1.1、Gradle 9.3.1）
 - [ ] APK 工作流不访问 Core 仓库、不下载 Core、不编译 Rust
 - [ ] APK 中不包含 honk-core、boxctl、boxbpf 等运行时二进制
-- [ ] Gradle 使用固定 Java / Gradle / Android SDK 版本构建成功
 - [ ] APK applicationId 为 `com.honk.color`
 - [ ] APK zipalign 与 apksigner 校验成功
 - [ ] SHA256SUMS 生成并与 APK 一同上传
+- [ ] 功能分支仅产出 Debug 审阅 artifact，不获取发布密钥、不创建正式 Release
 
 ## 安装后运行时导入检查
 
@@ -22,6 +23,8 @@
 - [ ] Core 更新不会自动重启正在运行的服务
 
 ## 真机验收（PLZ110 / Android 17 / KernelSU）
+
+> API 37 的成功构建不代表 Android 17 真机验证已通过；设备验收仍待执行。
 
 - [ ] 首次打开时 KernelSU 授予 Root，运行文件部署到 `/data/adb/honk-only`
 - [ ] Honk Core、boxctl、boxbpf 均正确安装且具有执行权限
