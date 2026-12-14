@@ -12,12 +12,12 @@ kotlin {
 
 android {
     namespace = "com.honk.color"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.honk.color"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         // CI supplies a monotonically increasing versionCode so each APK
         // can be installed as an in-place update over the previous release.
         versionCode = providers.gradleProperty("honkVersionCode").orNull?.toIntOrNull() ?: 100
