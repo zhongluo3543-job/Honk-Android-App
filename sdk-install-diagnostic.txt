@@ -1,39 +1,32 @@
-﻿2026-12-14T09:31:30.8887068Z ##[group]Run set -euo pipefail
-2026-12-14T09:31:30.8887917Z [36;1mset -euo pipefail[0m
-2026-12-14T09:31:30.8888549Z [36;1myes | sdkmanager --licenses >/dev/null || true[0m
-2026-12-14T09:31:30.8889269Z [36;1msdkmanager --install "platforms;android-37" "build-tools;37.0.0"[0m
-2026-12-14T09:31:30.8915780Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
-2026-12-14T09:31:30.8916581Z env:
-2026-12-14T09:31:30.8917444Z   JAVA_HOME: /home/my/actions-runner/_work/_tool/Java_Temurin-Hotspot_jdk/17.0.21-100000002/x64
-2026-12-14T09:31:30.8918545Z   JAVA_HOME_17_X64: /home/my/actions-runner/_work/_tool/Java_Temurin-Hotspot_jdk/17.0.21-100000002/x64
-2026-12-14T09:31:30.8919392Z   MAVEN_ARGS: -ntp
-2026-12-14T09:31:30.8920070Z   ANDROID_HOME: /usr/local/lib/android/sdk
-2026-12-14T09:31:30.8920900Z   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-2026-12-14T09:31:30.8921596Z   ANDROID_BUILD_TOOLS_VERSION: 37.0.0
-2026-12-14T09:31:30.8922486Z ##[endgroup]
-2026-12-14T09:31:31.0301730Z WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Use Android CLI instead.
-2026-12-14T09:31:31.0305743Z The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' is the replacement for 'sdkmanager'.
-2026-12-14T09:31:31.0307454Z To learn more about the Android CLI and how to use it, see the documentation (https://d.android.com/tools/agents/android-cli)
-2026-12-14T09:31:31.0308691Z 
-2026-12-14T09:31:34.2093048Z yes: standard output: Broken pipe
-2026-12-14T09:31:34.3633580Z WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Use Android CLI instead.
-2026-12-14T09:31:34.3694227Z The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' is the replacement for 'sdkmanager'.
-2026-12-14T09:31:34.3696510Z To learn more about the Android CLI and how to use it, see the documentation (https://d.android.com/tools/agents/android-cli)
-2026-12-14T09:31:34.3697149Z 
-2026-12-14T09:31:35.2753031Z Loading package information...                                                  
-2026-12-14T09:31:35.3465827Z Loading local repository...                                                     
-2026-12-14T09:31:35.3472553Z [                                       ] 3% Loading local repository...        
-2026-12-14T09:31:35.3569185Z [                                       ] 3% Fetch remote repository...         
-2026-12-14T09:31:35.8353085Z [=                                      ] 3% Fetch remote repository...         
-2026-12-14T09:31:35.8990494Z [=                                      ] 4% Fetch remote repository...         
-2026-12-14T09:31:35.9587830Z [=                                      ] 5% Fetch remote repository...         
-2026-12-14T09:31:36.0833012Z [==                                     ] 5% Fetch remote repository...         
-2026-12-14T09:31:36.1381871Z [==                                     ] 6% Fetch remote repository...         
-2026-12-14T09:31:36.2773478Z [==                                     ] 7% Fetch remote repository...         
-2026-12-14T09:31:36.2793223Z [==                                     ] 7% Computing updates...               
-2026-12-14T09:31:36.3134083Z Warning: Failed to find package 'platforms;android-37'
-2026-12-14T09:31:36.3135091Z [===                                    ] 8% Computing updates...               
-2026-12-14T09:31:36.3152859Z [===                                    ] 10% Computing updates...              
-2026-12-14T09:31:36.3154193Z                                                                                 
-2026-12-14T09:31:36.3328314Z [===                                    ] 10% Computing updates...              
-2026-12-14T09:31:36.3346462Z ##[error]Process completed with exit code 1.
+﻿2026-12-14T09:35:14.6483440Z ##[group]Run python3 - <<'PY'
+2026-12-14T09:35:14.6484866Z [36;1mpython3 - <<'PY'[0m
+2026-12-14T09:35:14.6485585Z [36;1mfrom pathlib import Path[0m
+2026-12-14T09:35:14.6486621Z [36;1mfor p in [Path('.github/workflows/android.yml'), Path('scripts/check-project.sh'), *Path('docs').glob('*.md'), Path('README.md')]:[0m
+2026-12-14T09:35:14.6487719Z [36;1m    s=p.read_text()[0m
+2026-12-14T09:35:14.6488972Z [36;1m    p.write_text(s.replace('platforms;android-37"','platforms;android-37.0"').replace("platforms;android-37'","platforms;android-37.0'").replace('platforms;android-37`','platforms;android-37.0`'))[0m
+2026-12-14T09:35:14.6490605Z [36;1mp=Path('app/build.gradle.kts')[0m
+2026-12-14T09:35:14.6491599Z [36;1ms=p.read_text().replace('    compileSdk = 37\n','    compileSdk = 37\n    compileSdkMinor = 0\n')[0m
+2026-12-14T09:35:14.6492407Z [36;1mp.write_text(s)[0m
+2026-12-14T09:35:14.6493105Z [36;1mPY[0m
+2026-12-14T09:35:14.6493623Z [36;1mpython3 scripts/apply-android17-ui.py[0m
+2026-12-14T09:35:14.6494534Z [36;1mbash scripts/check-project.sh[0m
+2026-12-14T09:35:14.6495406Z [36;1mrm -f .github/workflows/sdk-diagnostic.yml sdk-install-diagnostic.txt .github/workflows/fix-sdk.yml[0m
+2026-12-14T09:35:14.6496353Z [36;1mgit config user.name github-actions[bot][0m
+2026-12-14T09:35:14.6497810Z [36;1mgit config user.email 41898282+github-actions[bot]@users.noreply.github.com[0m
+2026-12-14T09:35:14.6498945Z [36;1mgit add -A[0m
+2026-12-14T09:35:14.6499788Z [36;1mgit commit -m "fix: use published Android 37.0 SDK package and minor API DSL"[0m
+2026-12-14T09:35:14.6500762Z [36;1mgit push[0m
+2026-12-14T09:35:14.6533075Z shell: /usr/bin/bash -e {0}
+2026-12-14T09:35:14.6533816Z ##[endgroup]
+2026-12-14T09:35:14.7316998Z Android 17 UI guards are applied
+2026-12-14T09:35:14.8732226Z APK shell project checks passed
+2026-12-14T09:35:14.8991145Z [agora/android17-ui-icon b7a69dc] fix: use published Android 37.0 SDK package and minor API DSL
+2026-12-14T09:35:14.8993457Z  7 files changed, 3 insertions(+), 113 deletions(-)
+2026-12-14T09:35:14.8998915Z  delete mode 100644 .github/workflows/fix-sdk.yml
+2026-12-14T09:35:14.9000861Z  delete mode 100644 .github/workflows/sdk-diagnostic.yml
+2026-12-14T09:35:14.9003709Z  create mode 100644 scripts/__pycache__/apply-android17-ui.cpython-313.pyc
+2026-12-14T09:35:14.9005378Z  delete mode 100644 sdk-install-diagnostic.txt
+2026-12-14T09:35:16.4693993Z To https://github.com/zhongluo3543-job/Honk-Android-App
+2026-12-14T09:35:16.4700208Z  ! [remote rejected] agora/android17-ui-icon -> agora/android17-ui-icon (refusing to allow a GitHub App to create or update workflow `.github/workflows/android.yml` without `workflows` permission)
+2026-12-14T09:35:16.4706600Z error: failed to push some refs to 'https://github.com/zhongluo3543-job/Honk-Android-App'
+2026-12-14T09:35:16.4742320Z ##[error]Process completed with exit code 1.
