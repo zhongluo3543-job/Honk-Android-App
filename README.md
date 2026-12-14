@@ -33,4 +33,4 @@ Core Release 单独发布以下文件：
 
 ## 构建
 
-GitHub Actions → **Build Honk Color APK**。工作流应使用仓库配置的 `self-hosted` runner 和预装 Android SDK，不应切换到现有服务器或 GitHub-hosted runner。它执行项目检查、单元测试、APK 构建和发布。签名构建需要配置仓库 Secrets；缺失时工作流会在密钥检查步骤停止。
+GitHub Actions → **Build Honk Color APK**。Android 17 分支使用 API 37 构建，并只上传审阅用 artifact；不会获取签名密钥或创建正式 Release。正式签名 APK 仍只由 `apk-release-pipeline` 分支构建和发布。构建工具版本、本地构建方式及真机验收边界见 [构建说明](docs/BUILD.md) 和 [验收清单](docs/TEST-MATRIX.md)。CI 构建成功不代表 Android 17 真机验证已经完成。
