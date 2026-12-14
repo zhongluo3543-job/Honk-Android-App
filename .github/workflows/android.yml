@@ -9,17 +9,16 @@ concurrency:
   group: honk-color-apk-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  android:
+  build:
     runs-on: self-hosted
     timeout-minutes: 60
-    permissions:
-      contents: read
     steps:
-      - name: Checkout this branch
+      - name: Checkout triggering branch
         uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -36,9 +35,7 @@ jobs:
             SDKMANAGER="$(find "$SDK_ROOT" -type f -name sdkmanager -perm -u+x -print -quit 2>/dev/null || true)"
             if [ -z "$SDKMANAGER" ]; then echo "Android SDK command-line tools not found under $SDK_ROOT" >&2; exit 1; fi
             SDKMANAGER_DIR="$(dirname "$SDKMANAGER")"
-          else
-            SDKMANAGER_DIR="$SDK_ROOT/cmdline-tools/latest/bin"
-          fi
+          else SDKMANAGER_DIR="$SDK_ROOT/cmdline-tools/latest/bin"; fi
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_BUILD_TOOLS_VERSION=37.0.0" >> "$GITHUB_ENV"
@@ -53,38 +50,16 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --install "platforms;android-37" "build-tools;37.0.0"
 
-      - name: Check APK shell project
+      - name: Check project
         run: bash scripts/check-project.sh
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "8.13"
+          gradle-version: "9.3.1"
           cache-disabled: true
 
-      - name: Build APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          APP_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
-          APP_VERSION_NAME="1.0.0-build.${GITHUB_RUN_NUMBER}"
-          echo "APP_VERSION_CODE=$APP_VERSION_CODE" >> "$GITHUB_ENV"
-          echo "APP_VERSION_NAME=$APP_VERSION_NAME" >> "$GITHUB_ENV"
-          if [ "$GITHUB_REF" = "refs/heads/apk-release-pipeline" ]; then
-            echo "PUBLISH_RELEASE=true" >> "$GITHUB_ENV"
-            gradle --no-daemon --stacktrace \
-              -PhonkVersionCode="$APP_VERSION_CODE" \
-              -PhonkVersionName="$APP_VERSION_NAME" \
-              :app:testDebugUnitTest :app:assembleRelease
-          else
-            echo "PUBLISH_RELEASE=false" >> "$GITHUB_ENV"
-            gradle --no-daemon --stacktrace \
-              -PhonkVersionCode="$APP_VERSION_CODE" \
-              -PhonkVersionName="$APP_VERSION_NAME" \
-              :app:testDebugUnitTest :app:assembleDebug
-          fi
-
-      - name: Restore fixed APK signing key for release
+      - name: Restore signing key for official release branch
         if: github.ref == 'refs/heads/apk-release-pipeline'
         shell: bash
         env:
@@ -106,46 +81,60 @@ jobs:
           echo "HONK_KEY_ALIAS=$HONK_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "HONK_KEY_PASSWORD=$HONK_KEY_PASSWORD" >> "$GITHUB_ENV"
 
-      - name: Verify APK and prepare files
+      - name: Build Android 17 APK
         shell: bash
         run: |
           set -euo pipefail
+          APP_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          APP_VERSION_NAME="1.0.0-build.${GITHUB_RUN_NUMBER}"
+          echo "APP_VERSION_CODE=$APP_VERSION_CODE" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=$APP_VERSION_NAME" >> "$GITHUB_ENV"
           if [ "$GITHUB_REF" = "refs/heads/apk-release-pipeline" ]; then
+            gradle --no-daemon --stacktrace -PhonkVersionCode="$APP_VERSION_CODE" -PhonkVersionName="$APP_VERSION_NAME" :app:testDebugUnitTest :app:assembleRelease
             APK=app/build/outputs/apk/release/app-release.apk
-            VERIFY_ARGS=(bash scripts/verify-apk.sh "$APK")
-            FILE_SUFFIX=release
+            bash scripts/verify-apk.sh "$APK"
+            SUFFIX=release
           else
+            gradle --no-daemon --stacktrace -PhonkVersionCode="$APP_VERSION_CODE" -PhonkVersionName="$APP_VERSION_NAME" :app:testDebugUnitTest :app:assembleDebug
             APK=app/build/outputs/apk/debug/app-debug.apk
-            VERIFY_ARGS=(env ALLOW_DEBUG_APK=1 bash scripts/verify-apk.sh "$APK")
-            FILE_SUFFIX=review
+            ALLOW_DEBUG_APK=1 bash scripts/verify-apk.sh "$APK"
+            SUFFIX=review
           fi
-          "${VERIFY_ARGS[@]}"
           mkdir -p dist
-          cp "$APK" "dist/Honk-Color-${APP_VERSION_NAME}-${FILE_SUFFIX}.apk"
-          sha256sum "dist/Honk-Color-${APP_VERSION_NAME}-${FILE_SUFFIX}.apk" | tee dist/SHA256SUMS.txt
+          cp "$APK" "dist/Honk-Color-${APP_VERSION_NAME}-${SUFFIX}.apk"
+          sha256sum "dist/Honk-Color-${APP_VERSION_NAME}-${SUFFIX}.apk" | tee dist/SHA256SUMS.txt
           printf 'runtime_mode=post_install_import\ncore_repository=zhongluo3543-job/honk-android\ncore_release=https://github.com/zhongluo3543-job/honk-android/releases/latest\n' > dist/RUNTIME-IMPORT.txt
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Honk-Color-${{ env.APP_VERSION_NAME }}-${{ github.ref == 'refs/heads/apk-release-pipeline' && 'release' || 'review' }}
-          path: |
-            dist/Honk-Color-${{ env.APP_VERSION_NAME }}-*.apk
-            dist/SHA256SUMS.txt
-            dist/RUNTIME-IMPORT.txt
+          name: honk-color-${{ github.run_number }}-${{ github.run_attempt }}
+          path: dist/*
           if-no-files-found: error
           retention-days: 30
 
+  release:
+    if: github.ref == 'refs/heads/apk-release-pipeline'
+    needs: build
+    runs-on: self-hosted
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified release files
+        uses: actions/download-artifact@v7
+        with:
+          name: honk-color-${{ github.run_number }}-${{ github.run_attempt }}
+          path: dist
+
       - name: Publish APK GitHub Release
-        if: github.ref == 'refs/heads/apk-release-pipeline'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-${{ env.APP_VERSION_NAME }}
-          name: Honk Color ${{ env.APP_VERSION_NAME }}
+          tag_name: apk-1.0.0-build.${{ github.run_number }}
+          name: Honk Color 1.0.0-build.${{ github.run_number }}
           target_commitish: apk-release-pipeline
           generate_release_notes: true
           files: |
-            dist/Honk-Color-${{ env.APP_VERSION_NAME }}-release.apk
+            dist/Honk-Color-*-release.apk
             dist/SHA256SUMS.txt
             dist/RUNTIME-IMPORT.txt
           fail_on_unmatched_files: true
