@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APK="${1:-$ROOT/app/build/outputs/apk/release/app-release.apk}"
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-BUILD_TOOLS="36.0.0"
+BUILD_TOOLS="${ANDROID_BUILD_TOOLS_VERSION:-37.0.0}"
 
 test -s "$APK" || { echo "APK not found or empty: $APK" >&2; exit 1; }
 test -n "$SDK_ROOT" || { echo "ANDROID_HOME / ANDROID_SDK_ROOT is not set" >&2; exit 1; }
