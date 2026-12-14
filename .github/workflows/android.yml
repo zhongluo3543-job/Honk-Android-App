@@ -20,6 +20,9 @@ jobs:
       - name: Checkout triggering branch
         uses: actions/checkout@v7
 
+      - name: Apply guarded Android 17 UI update
+        run: python3 scripts/apply-android17-ui.py
+
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
