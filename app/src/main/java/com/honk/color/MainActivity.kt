@@ -290,9 +290,15 @@ private fun HonkApp() {
     LaunchedEffect(tab, runtimeReady) {
         if (runtimeReady && (tab == 0 || tab == 1)) {
             while (true) {
-                val current = withContext(Dispatchers.IO) { HonkServiceController.status() }
-                status = current.output
-                delay(3000)
+                try {
+                    val current = withContext(Dispatchers.IO) { HonkServiceController.status() }
+                    status = current.output
+                } catch (error: Exception) {
+                    status = "状态读取失败：" + (error.message ?: "unknown")
+                }
+                // Status is also refreshed on demand; avoid spawning a privileged
+                // root/boxctl status sequence every few seconds while the screen is open.
+                delay(10_000)
             }
         }
     }
