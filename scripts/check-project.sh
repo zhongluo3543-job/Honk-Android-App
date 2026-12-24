@@ -46,6 +46,11 @@ grep -Fq 'RuntimeImportManager.importLatest' app/src/main/java/com/honk/color/Ma
 grep -Fq 'RuntimeImportManager.importLocalZip' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'SHA256SUMS.txt' app/src/main/java/com/honk/color/RuntimeImportManager.kt
 grep -Fq 'machine == 183' app/src/main/java/com/honk/color/RuntimeImportManager.kt
+grep -Fq 'private const val CORE_REPO = "Wcoom/honk-android"' app/src/main/java/com/honk/color/RuntimeImportManager.kt
+grep -Fq 'private const val CONTROL_REPO = "zhongluo3543-job/honk-android"' app/src/main/java/com/honk/color/RuntimeImportManager.kt
+grep -Fq 'mergeChecksums(' app/src/main/java/com/honk/color/RuntimeImportManager.kt
+grep -Fq 'wifi_service_control=app_integrated_boxctl' app/src/main/java/com/honk/color/RuntimeImportManager.kt
+grep -Fq 'Wi-Fi 触发规则' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'python3 scripts/apply-android17-ui.py' .github/workflows/android.yml
 grep -Fq 'workflow_dispatch:' .github/workflows/android.yml
 grep -Fq "if: github.ref == 'refs/heads/apk-release-pipeline'" .github/workflows/android.yml
