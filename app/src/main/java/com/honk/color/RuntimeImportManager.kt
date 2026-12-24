@@ -14,52 +14,110 @@ import java.util.zip.ZipInputStream
  * config.example.dae and SHA256SUMS.txt at its root.
  */
 object RuntimeImportManager {
-    private const val REPO = "zhongluo3543-job/honk-android"
+    private const val CORE_REPO = "Wcoom/honk-android"
+    private const val CONTROL_REPO = "zhongluo3543-job/honk-android"
     private val required = listOf("honk-android-arm64", "boxctl", "boxbpf", "config.example.dae")
     private const val MAX_ENTRY_BYTES = 256L * 1024L * 1024L
     private const val MAX_TOTAL_BYTES = 512L * 1024L * 1024L
 
     fun importLatest(context: Context): String {
-        val api = URL("https://api.github.com/repos/$REPO/releases/latest")
+        // Wcoom is the sole source of honk-core. The Android Wi-Fi service
+        // controller remains an App feature and uses this project's boxctl/boxbpf.
+        val coreRelease = latestStableRelease(CORE_REPO, "Wcoom Core")
+        val controlRelease = latestStableRelease(CONTROL_REPO, "Wi-Fi 服务控制组件")
+        val coreTag = coreRelease.optString("tag_name")
+        val controlTag = controlRelease.optString("tag_name")
+        val coreAssets = releaseAssets(coreRelease)
+        val controlAssets = releaseAssets(controlRelease)
+
+        val urls = mapOf(
+            "honk-android-arm64" to coreAssets["honk-android-arm64"],
+            "config.example.dae" to coreAssets["config.example.dae"],
+            "wcoom-SHA256SUMS.txt" to coreAssets["SHA256SUMS.txt"],
+            "boxctl" to controlAssets["boxctl"],
+            "boxbpf" to controlAssets["boxbpf"],
+            "control-SHA256SUMS.txt" to controlAssets["SHA256SUMS.txt"]
+        )
+        val missing = urls.filterValues { it.isNullOrBlank() }.keys
+        require(missing.isEmpty()) {
+            "运行包缺少必要资产：${missing.joinToString()}（Core=$coreTag，服务控制=$controlTag）"
+        }
+
+        val staging = stagingDir(context)
+        staging.deleteRecursively()
+        staging.mkdirs()
+        try {
+            listOf("honk-android-arm64", "config.example.dae", "wcoom-SHA256SUMS.txt",
+                "boxctl", "boxbpf", "control-SHA256SUMS.txt").forEach { name ->
+                download(urls.getValue(name)!!, File(staging, name))
+            }
+            mergeChecksums(
+                staging,
+                listOf(File(staging, "wcoom-SHA256SUMS.txt"), File(staging, "control-SHA256SUMS.txt")),
+                required
+            )
+            verifyAndNormalize(staging)
+            File(staging, "runtime-source.txt").writeText(
+                "core_repository=$CORE_REPO\\n" +
+                    "core_release_tag=$coreTag\\n" +
+                    "service_control_repository=$CONTROL_REPO\\n" +
+                    "service_control_release_tag=$controlTag\\n" +
+                    "wifi_service_control=app_integrated_boxctl\\n"
+            )
+            return "已导入 Wcoom Core $coreTag；Wi-Fi 服务控制组件 $controlTag 已适配"
+        } catch (error: Exception) {
+            staging.deleteRecursively()
+            throw error
+        }
+    }
+
+    private fun latestStableRelease(repository: String, label: String): JSONObject {
+        val api = URL("https://api.github.com/repos/$repository/releases/latest")
         val connection = (api.openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000
             readTimeout = 30000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "Honk-Color-Android")
         }
-        val release = try {
-            require(connection.responseCode in 200..299) { "获取 Core Release 失败 HTTP ${connection.responseCode}" }
-            connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+        return try {
+            require(connection.responseCode in 200..299) {
+                "获取$label Release 失败 HTTP ${connection.responseCode}"
+            }
+            connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }.also { release ->
+                require(!release.optBoolean("draft") && !release.optBoolean("prerelease")) {
+                    "$label 不是稳定正式版本"
+                }
+                require(release.optString("tag_name").isNotBlank()) { "$label 缺少版本标签" }
+            }
         } finally {
             connection.disconnect()
         }
-        require(!release.optBoolean("draft") && !release.optBoolean("prerelease")) {
-            "最新 Core Release 不是稳定正式版本"
-        }
-        val tag = release.optString("tag_name")
-        require(tag.isNotBlank()) { "Core Release 缺少版本标签" }
+    }
+
+    private fun releaseAssets(release: JSONObject): Map<String, String> {
         val assets = release.getJSONArray("assets")
         val urls = mutableMapOf<String, String>()
         for (i in 0 until assets.length()) {
             val item = assets.getJSONObject(i)
             urls[item.optString("name")] = item.optString("browser_download_url")
         }
-        val names = required + "SHA256SUMS.txt"
-        val missing = names.filter { urls[it].isNullOrBlank() }
-        require(missing.isEmpty()) { "Core Release 缺少文件：${missing.joinToString()}" }
+        return urls
+    }
 
-        val staging = stagingDir(context)
-        staging.deleteRecursively()
-        staging.mkdirs()
-        try {
-            names.forEach { name -> download(urls.getValue(name), File(staging, name)) }
-            verifyAndNormalize(staging)
-            File(staging, "runtime-source.txt").writeText("repository=$REPO\nrelease_tag=$tag\n")
-            return "已下载并校验 Core $tag"
-        } catch (error: Exception) {
-            staging.deleteRecursively()
-            throw error
+    private fun mergeChecksums(staging: File, manifests: List<File>, names: List<String>) {
+        val hashes = mutableMapOf<String, String>()
+        manifests.forEach { manifest ->
+            require(manifest.isFile) { "缺少校验文件：${manifest.name}" }
+            manifest.readLines().forEach { line ->
+                val match = Regex("^([0-9a-fA-F]{64})\\s+\\*?(.+)$").find(line.trim())
+                if (match != null) hashes[match.groupValues[2].trim()] = match.groupValues[1].lowercase()
+            }
         }
+        val missing = names.filter { hashes[it].isNullOrBlank() }
+        require(missing.isEmpty()) { "上游 SHA256SUMS 未包含：${missing.joinToString()}" }
+        File(staging, "SHA256SUMS.txt").writeText(
+            names.joinToString("\\n", postfix = "\\n") { "${hashes.getValue(it)}  $it" }
+        )
     }
 
     fun importLocalZip(context: Context, input: java.io.InputStream): String {
@@ -182,7 +240,7 @@ object RuntimeImportManager {
         File(dir, "honk-core").delete()
         require(core.renameTo(File(dir, "honk-core"))) { "无法准备 honk-core" }
         File(dir, "runtime-manifest.txt").writeText(
-            "core_repository=$REPO\ncore_release_tag=imported\n"
+            "core_repository=$CORE_REPO\ncore_release_tag=imported\n"
         )
     }
 
