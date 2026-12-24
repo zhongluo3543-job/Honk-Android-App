@@ -58,11 +58,11 @@ object RuntimeImportManager {
             )
             verifyAndNormalize(staging)
             File(staging, "runtime-source.txt").writeText(
-                "core_repository=$CORE_REPO\\n" +
-                    "core_release_tag=$coreTag\\n" +
-                    "service_control_repository=$CONTROL_REPO\\n" +
-                    "service_control_release_tag=$controlTag\\n" +
-                    "wifi_service_control=app_integrated_boxctl\\n"
+                "core_repository=$CORE_REPO\n" +
+                    "core_release_tag=$coreTag\n" +
+                    "service_control_repository=$CONTROL_REPO\n" +
+                    "service_control_release_tag=$controlTag\n" +
+                    "wifi_service_control=app_integrated_boxctl\n"
             )
             return "已导入 Wcoom Core $coreTag；Wi-Fi 服务控制组件 $controlTag 已适配"
         } catch (error: Exception) {
@@ -116,7 +116,7 @@ object RuntimeImportManager {
         val missing = names.filter { hashes[it].isNullOrBlank() }
         require(missing.isEmpty()) { "上游 SHA256SUMS 未包含：${missing.joinToString()}" }
         File(staging, "SHA256SUMS.txt").writeText(
-            names.joinToString("\\n", postfix = "\\n") { "${hashes.getValue(it)}  $it" }
+            names.joinToString("\n", postfix = "\n") { "${hashes.getValue(it)}  $it" }
         )
     }
 
