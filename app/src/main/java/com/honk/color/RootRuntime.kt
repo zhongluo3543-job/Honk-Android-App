@@ -186,7 +186,35 @@ object RootRuntime {
         return result.copy(output = cleanOutput)
     }
 
+    /** Upgrade an existing installation's config before boxctl starts Core. */
+    private fun persistNativeApiAuthConfig(): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val current = readConfig()
+        if (!current.ok) return current
+        val normalized = normalizeConfigContent(current.output)
+            ?: return RootResult(1, "配置中未找到 global.data_dir，无法配置 Native API 认证")
+        if (normalized == current.output) return RootResult(0, "Native API 认证配置已是最新")
+        val staged = File(context.cacheDir, "config.native-api-auth.dae")
+        return try {
+            staged.writeText(normalized)
+            root(
+                """
+                set -eu
+                cp '$CONFIG' '$CONFIG.native-api-auth.bak'
+                cp ${q(staged.absolutePath)} '$CONFIG.native-api-auth.new'
+                chmod 0600 '$CONFIG.native-api-auth.new'
+                mv -f '$CONFIG.native-api-auth.new' '$CONFIG'
+                echo '已为现有配置启用 Native API Bearer 认证'
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "更新 Native API 认证配置失败：" + (error.message ?: "unknown"))
+        }
+    }
+
     fun start(): RootResult {
+        val authConfig = persistNativeApiAuthConfig()
+        if (!authConfig.ok) return authConfig
         val controlEnabled = appContext?.let { DatabaseBootstrap.readWifiSettings(it, HOME).second.enabled } ?: false
         val startCommand = if (controlEnabled) {
             "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' up ebpf && " +
