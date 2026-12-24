@@ -248,12 +248,12 @@ object RootRuntime {
      */
     private fun ensureNativeApi(content: String): String {
         val secret = nativeApiSecret()
-        val existingApi = Regex("(?m)^(\\\\s*)native_api\\\\s*\\\\{([^}]*)\\\\}")
+        val existingApi = Regex("(?m)^(\\s*)native_api\\s*\\{([^}]*)\\}")
         val existing = existingApi.find(content)
         if (existing != null) {
             val indent = existing.groupValues[1] + "    "
             var body = existing.groupValues[2]
-            body = Regex("(?m)^[\\\\t ]*allow_anonymous_loopback[\\\\t ]*:[^\\\\r\\\\n]*\\\\r?\\\\n?").replace(body, "")
+            body = Regex("(?m)^[\\t ]*allow_anonymous_loopback[\\t ]*:[^\\r\\n]*\\r?\\n?").replace(body, "")
             val settings = linkedMapOf(
                 "enabled" to "true",
                 "listen" to "'127.0.0.1:9527'",
@@ -261,16 +261,16 @@ object RootRuntime {
                 "config_write" to "true"
             )
             settings.forEach { (key, value) ->
-                val line = Regex("(?m)^([\\\\t ]*$key[\\\\t ]*:[\\\\t ]*).*$")
+                val line = Regex("(?m)^([\\t ]*$key[\\t ]*:[\\t ]*).*$")
                 body = if (line.containsMatchIn(body)) {
                     line.replace(body) { match -> match.groupValues[1] + value }
                 } else {
-                    body.trimEnd() + "\\n" + indent + key + ": " + value
+                    body.trimEnd() + "\n" + indent + key + ": " + value
                 }
             }
             return content.replaceRange(
                 existing.range,
-                existing.groupValues[1] + "native_api {" + body + "\\n" + existing.groupValues[1] + "}"
+                existing.groupValues[1] + "native_api {" + body + "\n" + existing.groupValues[1] + "}"
             )
         }
         val apiBlock = """
@@ -281,15 +281,15 @@ object RootRuntime {
                 config_write: true
             }
         """.trimIndent()
-        val experimental = Regex("(?m)^(\\\\s*)experimental\\\\s*\\\\{([\\\\s\\\\S]*?)^\\\\1\\\\}")
+        val experimental = Regex("(?m)^(\\s*)experimental\\s*\\{([\\s\\S]*?)^\\1\\}")
         val match = experimental.find(content)
         if (match == null) {
-            return content.trimEnd() + "\\n\\nexperimental {\\n" +
-                apiBlock.prependIndent("    ") + "\\n}\\n"
+            return content.trimEnd() + "\n\nexperimental {\n" +
+                apiBlock.prependIndent("    ") + "\n}\n"
         }
         val indent = match.groupValues[1]
         val body = match.groupValues[2]
-        val updated = body.trimEnd() + "\\n" + apiBlock.prependIndent(indent + "    ") + "\\n" + indent
+        val updated = body.trimEnd() + "\n" + apiBlock.prependIndent(indent + "    ") + "\n" + indent
         return content.replaceRange(match.range, indent + "experimental {" + updated + "}")
     }
 
