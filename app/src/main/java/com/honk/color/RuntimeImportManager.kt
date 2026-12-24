@@ -53,7 +53,12 @@ object RuntimeImportManager {
             }
             mergeChecksums(
                 staging,
-                listOf(File(staging, "wcoom-SHA256SUMS.txt"), File(staging, "control-SHA256SUMS.txt")),
+                mapOf(
+                    File(staging, "wcoom-SHA256SUMS.txt") to
+                        listOf("honk-android-arm64", "config.example.dae"),
+                    File(staging, "control-SHA256SUMS.txt") to
+                        listOf("boxctl", "boxbpf")
+                ),
                 required
             )
             verifyAndNormalize(staging)
@@ -104,17 +109,27 @@ object RuntimeImportManager {
         return urls
     }
 
-    private fun mergeChecksums(staging: File, manifests: List<File>, names: List<String>) {
+    private fun mergeChecksums(
+        staging: File,
+        manifests: Map<File, List<String>>,
+        names: List<String>
+    ) {
         val hashes = mutableMapOf<String, String>()
-        manifests.forEach { manifest ->
+        manifests.forEach { (manifest, allowedNames) ->
             require(manifest.isFile) { "缺少校验文件：${manifest.name}" }
+            val allowed = allowedNames.toSet()
             manifest.readLines().forEach { line ->
                 val match = Regex("^([0-9a-fA-F]{64})\\s+\\*?(.+)$").find(line.trim())
-                if (match != null) hashes[match.groupValues[2].trim()] = match.groupValues[1].lowercase()
+                if (match != null) {
+                    val name = match.groupValues[2].trim().removePrefix("./")
+                    if (name in allowed) {
+                        hashes[name] = match.groupValues[1].lowercase()
+                    }
+                }
             }
         }
         val missing = names.filter { hashes[it].isNullOrBlank() }
-        require(missing.isEmpty()) { "上游 SHA256SUMS 未包含：${missing.joinToString()}" }
+        require(missing.isEmpty()) { "对应来源的 SHA256SUMS 未包含：${missing.joinToString()}" }
         File(staging, "SHA256SUMS.txt").writeText(
             names.joinToString("\n", postfix = "\n") { "${hashes.getValue(it)}  $it" }
         )
