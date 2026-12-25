@@ -3,7 +3,7 @@ name: Build Honk Color APK
 on:
   workflow_dispatch:
   push:
-    branches: [apk-release-pipeline, agora/android17-ui-icon]
+    branches: [apk-release-pipeline, agora/android17-ui-icon, feat/android-wan-interface-watch]
 
 concurrency:
   group: honk-color-apk-${{ github.ref }}
@@ -63,7 +63,7 @@ jobs:
           cache-disabled: true
 
       - name: Restore signing key for official release branch
-        if: github.ref == 'refs/heads/apk-release-pipeline'
+        if: github.ref == 'refs/heads/apk-release-pipeline' || github.ref == 'refs/heads/feat/android-wan-interface-watch'
         shell: bash
         env:
           HONK_KEYSTORE_BASE64: ${{ secrets.HONK_KEYSTORE_BASE64 }}
@@ -92,11 +92,11 @@ jobs:
           APP_VERSION_NAME="1.0.0-build.${GITHUB_RUN_NUMBER}"
           echo "APP_VERSION_CODE=$APP_VERSION_CODE" >> "$GITHUB_ENV"
           echo "APP_VERSION_NAME=$APP_VERSION_NAME" >> "$GITHUB_ENV"
-          if [ "$GITHUB_REF" = "refs/heads/apk-release-pipeline" ]; then
+          if [ "$GITHUB_REF" = "refs/heads/apk-release-pipeline" ] || [ "$GITHUB_REF" = "refs/heads/feat/android-wan-interface-watch" ]; then
             gradle --no-daemon --stacktrace -PhonkVersionCode="$APP_VERSION_CODE" -PhonkVersionName="$APP_VERSION_NAME" :app:testDebugUnitTest :app:assembleRelease
             APK=app/build/outputs/apk/release/app-release.apk
             bash scripts/verify-apk.sh "$APK"
-            SUFFIX=release
+            if [ "$GITHUB_REF" = "refs/heads/apk-release-pipeline" ]; then SUFFIX=release; else SUFFIX=review; fi
           else
             gradle --no-daemon --stacktrace -PhonkVersionCode="$APP_VERSION_CODE" -PhonkVersionName="$APP_VERSION_NAME" :app:testDebugUnitTest :app:assembleDebug
             APK=app/build/outputs/apk/debug/app-debug.apk
