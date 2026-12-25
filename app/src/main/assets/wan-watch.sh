@@ -13,6 +13,13 @@ API=http://127.0.0.1:9527/api/v1
 umask 077
 mkdir -p "$RUN"
 exec >>"$LOG" 2>&1
+if [ -f "$PIDFILE" ]; then
+  old=$(cat "$PIDFILE" 2>/dev/null)
+  case "$old" in *[!0-9]*|'') old="";; esac
+  if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then echo "watcher already active pid=$old"; exit 0; fi
+fi
+printf '%s\\n' "$" > "$PIDFILE"
+trap 'rm -f "$PIDFILE"' EXIT HUP INT TERM
 echo "[$(date)] watcher started"
 
 iface_from_route() {
