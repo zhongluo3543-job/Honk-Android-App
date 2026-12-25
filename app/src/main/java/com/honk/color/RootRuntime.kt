@@ -180,7 +180,13 @@ object RootRuntime {
         until getprop sys.boot_completed | grep -qx '1'; do sleep 2; done
         sleep 2
         mkdir -p /data/adb/honk-only/run
-        /data/adb/honk-only/bin/boxctl --home /data/adb/honk-only --core honk --bin-path /data/adb/honk-only/bin/honk --config /data/adb/honk-only/config.dae boot >> /data/adb/honk-only/run/boot.log 2>&1
+        if [ -f /data/adb/honk-only/run/wifi-control-enabled ]; then
+          /data/adb/honk-only/bin/boxctl --home /data/adb/honk-only --core honk --bin-path /data/adb/honk-only/bin/honk --config /data/adb/honk-only/config.dae up ebpf >> /data/adb/honk-only/run/boot.log 2>&1 &&
+          /data/adb/honk-only/bin/boxctl --home /data/adb/honk-only --core honk --bin-path /data/adb/honk-only/bin/honk --config /data/adb/honk-only/config.dae monitor >> /data/adb/honk-only/run/boot.log 2>&1
+        else
+          /data/adb/honk-only/bin/boxctl --home /data/adb/honk-only --core honk --bin-path /data/adb/honk-only/bin/honk --config /data/adb/honk-only/config.dae boot >> /data/adb/honk-only/run/boot.log 2>&1
+        fi
+        /data/adb/honk-only/bin/wan-watch.sh >/dev/null 2>&1 &
         HONK_BOOT_EOF
         chmod 0755 '$BOOT_SERVICE.new'
         mv -f '$BOOT_SERVICE.new' '$BOOT_SERVICE'
@@ -238,6 +244,8 @@ object RootRuntime {
         val authConfig = persistNativeApiAuthConfig()
         if (!authConfig.ok) return authConfig
         val controlEnabled = appContext?.let { DatabaseBootstrap.readWifiSettings(it, HOME).second.enabled } ?: false
+        val wifiMarker = root(if (controlEnabled) "mkdir -p '$HOME/run' && touch '$HOME/run/wifi-control-enabled'" else "mkdir -p '$HOME/run' && rm -f '$HOME/run/wifi-control-enabled'")
+        if (!wifiMarker.ok) return wifiMarker
         val startCommand = if (controlEnabled) {
             "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' up ebpf && " +
                 "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' monitor"
@@ -323,7 +331,7 @@ object RootRuntime {
 
     /**
      * While Core is running, read the database-backed active configuration through
-     * the authenticated archive export. Never silently show a stale config.dae.
+     * the authenticated plain-text export. Never silently show a stale config.dae.
      * When Core is stopped, config.dae is the staged source for the next start.
      */
     fun readConfig(): RootResult {
