@@ -34,13 +34,13 @@ api_request() {
     if [ "$method" = GET ]; then
       curl -fsS --max-time 8 -H "Authorization: Bearer $secret" "$url" -o "$output"
     else
-      curl -fsS --max-time 8 -X "$method" -H "Authorization: Bearer $secret" -H 'Content-Type: application/json' -H "Idempotency-Key: wan-interface-$(date +%s)-$" -d "$data" "$url" -o "$output"
+      curl -fsS --max-time 8 -X "$method" -H "Authorization: Bearer $secret" -H 'Content-Type: application/json' -H "Idempotency-Key: wan-interface-$(date +%s)-$$" -d "$data" "$url" -o "$output"
     fi
   elif command -v wget >/dev/null 2>&1; then
     if [ "$method" = GET ]; then
       wget -q -T 8 -O "$output" --header="Authorization: Bearer $secret" "$url"
     else
-      wget -q -T 8 -O "$output" --header="Authorization: Bearer $secret" --header='Content-Type: application/json' --header="Idempotency-Key: wan-interface-$(date +%s)-$" --post-data="$data" "$url"
+      wget -q -T 8 -O "$output" --header="Authorization: Bearer $secret" --header='Content-Type: application/json' --header="Idempotency-Key: wan-interface-$(date +%s)-$$" --post-data="$data" "$url"
     fi
   else
     echo "curl/wget unavailable; refusing unsafe file-only WAN change"
