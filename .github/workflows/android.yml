@@ -62,7 +62,7 @@ jobs:
           gradle-version: "9.3.1"
           cache-disabled: true
 
-      - name: Restore signing key for official release branch
+      - name: Restore shared signing key for release and WAN review builds
         if: github.ref == 'refs/heads/apk-release-pipeline' || github.ref == 'refs/heads/feat/android-wan-interface-watch'
         shell: bash
         env:
