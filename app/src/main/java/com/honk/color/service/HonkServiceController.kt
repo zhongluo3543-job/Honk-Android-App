@@ -18,6 +18,7 @@ object HonkServiceController {
     suspend fun status(): RootResult = execute { RootRuntime.status() }
     suspend fun start(): RootResult = execute { RootRuntime.start() }
     suspend fun stop(): RootResult = execute { RootRuntime.stop() }
+    suspend fun restart(): RootResult = execute { RootRuntime.restart() }
     suspend fun readConfig(): RootResult = execute { RootRuntime.readConfig() }
     suspend fun saveConfig(content: String): RootResult = execute { RootRuntime.saveConfig(content) }
     suspend fun validateConfig(content: String): RootResult = execute { RootRuntime.validateConfig(content) }
