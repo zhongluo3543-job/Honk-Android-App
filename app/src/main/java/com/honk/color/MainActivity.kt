@@ -79,6 +79,7 @@ private fun HonkApp() {
     var pendingBackup by remember { mutableStateOf<AppBackupSnapshot?>(null) }
     var backupBusy by remember { mutableStateOf(false) }
     var showStopConfirmation by rememberSaveable { mutableStateOf(false) }
+    var showRestartConfirmation by rememberSaveable { mutableStateOf(false) }
     var showDiscardConfirmation by rememberSaveable { mutableStateOf(false) }
     var discardAction by rememberSaveable { mutableStateOf("load") }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -400,6 +401,7 @@ private fun HonkApp() {
                         }
                     },
                     onStop = { showStopConfirmation = true },
+                    onRestart = { showRestartConfirmation = true },
                     busy = busy
                 )
                 2 -> ConfigPage(
@@ -508,6 +510,33 @@ private fun HonkApp() {
                     }
                 )
             }
+        }
+        if (showRestartConfirmation) {
+            AlertDialog(
+                onDismissRequest = { showRestartConfirmation = false },
+                title = { Text("重启 Honk 服务？") },
+                text = { Text("重启会短暂中断代理连接，然后重新启动 Core 和现有网络规则。") },
+                confirmButton = {
+                    TextButton(enabled = !busy, onClick = {
+                        showRestartConfirmation = false
+                        scope.launch {
+                            busy = true
+                            try {
+                                val result = withContext(Dispatchers.IO) { HonkServiceController.restart() }
+                                message = result.output
+                                status = withContext(Dispatchers.IO) { HonkServiceController.status().output }
+                                val loaded = withContext(Dispatchers.IO) { HonkServiceController.readConfig() }
+                                if (loaded.ok) {
+                                    config = loaded.output
+                                    trafficConfig = loaded.output
+                                    configDirty = false
+                                }
+                            } finally { busy = false }
+                        }
+                    }) { Text("确认重启") }
+                },
+                dismissButton = { TextButton(onClick = { showRestartConfirmation = false }) { Text("取消") } }
+            )
         }
         if (showStopConfirmation) {
             AlertDialog(
@@ -755,6 +784,7 @@ private fun ServicePage(
     onSave: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onRestart: () -> Unit,
     busy: Boolean
 ) {
     val coreLine = coreStatusLine(status)
@@ -832,12 +862,15 @@ private fun ServicePage(
         )
 
         Text("同一网络事件同时命中两条规则时，停止优先。Wi-Fi A 直接切换到 B 时，先执行 A 断开规则，再执行 B 连接规则。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onStart, enabled = !busy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(5.dp)); Text("手动启动")
+                Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("启动")
+            }
+            OutlinedButton(onClick = onRestart, enabled = !busy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(4.dp)); Text("重启")
             }
             OutlinedButton(onClick = onStop, enabled = !busy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(5.dp)); Text("手动停止")
+                Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(4.dp)); Text("停止")
             }
         }
         Button(
