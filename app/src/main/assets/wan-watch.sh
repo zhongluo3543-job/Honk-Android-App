@@ -47,14 +47,14 @@ api_request() {
   data=${3:-}
   output=$4
   secret=$(awk '
-    /^[[:space:]]*native_api[[:space:]]*\\{/ { in_api=1; next }
+    /^[[:space:]]*native_api[[:space:]]*\{/ { in_api=1; next }
     in_api && /^[[:space:]]*secret[[:space:]]*:/ {
       sub(/^[^:]*:[[:space:]]*/, "")
-      gsub(/^[\\047"]|[\\047"][[:space:]]*$/, "")
+      gsub(/^[\047"]|[\047"][[:space:]]*$/, "")
       print
       exit
     }
-    in_api && /^[[:space:]]*\\}/ { in_api=0 }
+    in_api && /^[[:space:]]*\}/ { in_api=0 }
   ' "$CONFIG")
   [ -n "$secret" ] || { echo "Native API secret missing in config.dae"; return 1; }
   if command -v curl >/dev/null 2>&1; then
@@ -109,7 +109,7 @@ replace_wan() {
   # Change only global.wan_interface in the complete exported source.
   awk -v iface="$new_iface" '
     BEGIN { in_global=0; done=0 }
-    /^[[:space:]]*global[[:space:]]*\\{/ { in_global=1 }
+    /^[[:space:]]*global[[:space:]]*\{/ { in_global=1 }
     in_global && /^[[:space:]]*wan_interface[[:space:]]*:/ {
       indent=$0; sub(/wan_interface.*/, "", indent)
       print indent "wan_interface: " iface
@@ -148,10 +148,10 @@ replace_wan() {
     return 1
   }
   actual=$(awk '
-    /^[[:space:]]*global[[:space:]]*\\{/ { in_global=1; next }
+    /^[[:space:]]*global[[:space:]]*\{/ { in_global=1; next }
     in_global && /^[[:space:]]*wan_interface[[:space:]]*:/ {
       sub(/^[^:]*:[[:space:]]*/, "")
-      gsub(/[\\047"[:space:]]/, "")
+      gsub(/[\047"[:space:]]/, "")
       print
       exit
     }
