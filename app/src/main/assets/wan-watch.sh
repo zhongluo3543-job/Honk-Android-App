@@ -98,7 +98,12 @@ while [ ! -f "$STOP" ]; do
     if replace_wan "$candidate"; then
       echo "active config updated; restarting through boxctl"
       "$BOXCTL" --home "$HOME_DIR" --core honk --bin-path "$CORE" --config "$CONFIG" down
-      "$BOXCTL" --home "$HOME_DIR" --core honk --bin-path "$CORE" --config "$CONFIG" boot
+      if [ -f "$RUN/wifi-control-enabled" ]; then
+        "$BOXCTL" --home "$HOME_DIR" --core honk --bin-path "$CORE" --config "$CONFIG" up ebpf &&
+          "$BOXCTL" --home "$HOME_DIR" --core honk --bin-path "$CORE" --config "$CONFIG" monitor
+      else
+        "$BOXCTL" --home "$HOME_DIR" --core honk --bin-path "$CORE" --config "$CONFIG" boot
+      fi
       last=$candidate
     else
       echo "WAN update failed; keeping current core/config"
