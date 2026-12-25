@@ -122,6 +122,8 @@ object RootRuntime {
         if (!database.ok) return database
         val bootService = installBootService()
         if (!bootService.ok) return bootService
+        val wanWatcher = installWanWatcher(context)
+        if (!wanWatcher.ok) return wanWatcher
         // Installing or opening the shell must never start, stop, or restart Core.
         return RootResult(
             0,
@@ -129,9 +131,28 @@ object RootRuntime {
                 dataDirMigration.output,
                 database.output,
                 bootService.output,
-                "应用初始化未启动 Honk Core，也未触发 Wi-Fi 自动规则"
+                wanWatcher.output,
+                "WAN watcher 已安装；仅在 Honk 启动后运行"
             ).filter { it.isNotBlank() }.joinToString("\n")
         )
+    }
+
+    private fun installWanWatcher(context: Context): RootResult {
+        val staged = File(context.cacheDir, "wan-watch.sh")
+        return try {
+            copyAsset(context, "wan-watch.sh", staged)
+            root(
+                """
+                set -eu
+                mkdir -p '$BIN' '$HOME/run'
+                cp ${q(staged.absolutePath)} '$BIN/wan-watch.sh'
+                chmod 0755 '$BIN/wan-watch.sh'
+                echo 'WAN 动态接口监控脚本已安装'
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "安装 WAN watcher 失败：" + (error.message ?: "unknown"))
+        }
     }
 
     private fun normalizeDataDir(): RootResult {
@@ -242,9 +263,33 @@ object RootRuntime {
             return RootResult(synced.code, listOf(started.output, synced.output).filter { it.isNotBlank() }.joinToString("\n"))
         }
         val mirrored = syncConfigFileFromDatabase()
+        if (!mirrored.ok) {
+            return RootResult(mirrored.code, listOf(started.output, synced.output, mirrored.output).filter { it.isNotBlank() }.joinToString("\n"))
+        }
+        val watcher = root(
+            """
+            set -eu
+            test -x '$BIN/wan-watch.sh' || { echo 'WAN watcher 未安装，请重新打开应用部署运行文件'; exit 1; }
+            rm -f '$HOME/run/wan-watch.stop'
+            if [ -s '$HOME/run/wan-watch.pid' ]; then
+              pid=$(cat '$HOME/run/wan-watch.pid' 2>/dev/null || true)
+              case "$pid" in *[!0-9]*|'') pid="" ;; esac
+              if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+                echo "WAN watcher 已运行 pid=$pid"
+              else
+                rm -f '$HOME/run/wan-watch.pid'
+                sh '$BIN/wan-watch.sh' >/dev/null 2>&1 &
+                echo "WAN watcher 已启动"
+              fi
+            else
+              sh '$BIN/wan-watch.sh' >/dev/null 2>&1 &
+              echo "WAN watcher 已启动"
+            fi
+            """.trimIndent()
+        )
         return RootResult(
-            mirrored.code,
-            listOf(started.output, synced.output, mirrored.output).filter { it.isNotBlank() }.joinToString("\n")
+            watcher.code,
+            listOf(started.output, synced.output, mirrored.output, watcher.output).filter { it.isNotBlank() }.joinToString("\n")
         )
     }
 
@@ -259,7 +304,21 @@ object RootRuntime {
     }
 
     fun stop(): RootResult = root(
-        "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG down"
+        """
+        set -eu
+        touch '$HOME/run/wan-watch.stop'
+        if [ -s '$HOME/run/wan-watch.pid' ]; then
+          pid=$(cat '$HOME/run/wan-watch.pid' 2>/dev/null || true)
+          case "$pid" in *[!0-9]*|'') pid="" ;; esac
+          if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill -TERM "$pid" 2>/dev/null || true
+            n=0
+            while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 10 ]; do sleep 1; n=$((n+1)); done
+          fi
+        fi
+        rm -f '$HOME/run/wan-watch.pid'
+        '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down
+        """.trimIndent()
     )
 
     /**
@@ -274,7 +333,7 @@ object RootRuntime {
         }
         var connection: HttpURLConnection? = null
         return try {
-            connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/export?kind=archive")
+            connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/export")
                 .openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 2000
