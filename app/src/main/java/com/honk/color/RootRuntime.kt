@@ -609,7 +609,7 @@ object RootRuntime {
                     synced = RootResult(0, "已补齐 Native API 配置写入授权，并在受控重启后将配置导入活动数据库")
                     recoveryOutput = recovered.output
                 } else {
-                    recoveryOutput = "自动恢复配置写入授权失败；新配置仍保存在 config.dae，旧配置备份为 config.dae.bak。\\n" + recovered.output
+                    recoveryOutput = "自动恢复配置写入授权失败；新配置仍保存在 config.dae，旧配置备份为 config.dae.bak。\n" + recovered.output
                 }
             }
             val syncOutput = if (synced.ok) {
