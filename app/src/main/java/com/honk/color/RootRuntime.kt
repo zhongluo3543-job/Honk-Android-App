@@ -290,9 +290,2184 @@ object RootRuntime {
         : > '$HOME/run/wan-watch.stop'
         if [ -f '$HOME/run/wan-watch.pid' ]; then
           watcher_pid=$(cat '$HOME/run/wan-watch.pid' 2>/dev/null)
-          case "$watcher_pid" in *[!0-9]*|'') watcher_pid="";; esac
+          case "${'" in *[!0-9]*|'') watcher_pid="";; esac
           if [ -n "$watcher_pid" ] && kill -0 "$watcher_pid" 2>/dev/null && grep -q 'wan-watch.sh' "/proc/$watcher_pid/cmdline" 2>/dev/null; then
             kill "$watcher_pid" 2>/dev/null || true
+          fi
+        fi
+        '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down
+        echo 'WAN 接口监控与 Honk 服务已停止'
+        """.trimIndent()
+    )
+
+    /**
+     * While Core is running, read the database-backed active configuration through
+     * the authenticated archive export. Never silently show a stale config.dae.
+     * When Core is stopped, config.dae is the staged source for the next start.
+     */
+    fun readConfig(): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return root("if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi")
+        }
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/export?kind=archive")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2000
+                readTimeout = 10000
+                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                setRequestProperty("Cache-Control", "no-store")
+            }
+            val status = connection.responseCode
+            val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status in 200..299) RootResult(0, body)
+            else RootResult(1, "无法读取 Core 数据库中的活动配置（HTTP $status）：${body.take(300)}")
+        } catch (error: Exception) {
+            RootResult(1, "无法读取 Core 数据库中的活动配置：" + (error.message ?: error.javaClass.simpleName))
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun syncConfigFileFromDatabase(): RootResult {
+        val exported = readConfig()
+        if (!exported.ok) return exported
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val staged = File(context.cacheDir, "config.active.dae")
+        return try {
+            staged.writeText(exported.output)
+            root(
+                """
+                set -eu
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '已将 Core 数据库活动配置同步到 config.dae'
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "同步活动配置文件失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    /**
+     * The configuration import API is opt-in in Honk. Enable its loopback-only
+     * administrative endpoint so the app can import the saved -c tree into --store db.
+     */
+    /** A stable per-install bearer credential shared by the Core config and API client. */
+    private fun nativeApiSecret(): String {
+        val context = appContext ?: throw IllegalStateException("应用运行环境尚未初始化")
+        val preferences = context.getSharedPreferences("native_api_auth", Context.MODE_PRIVATE)
+        val existing = preferences.getString("secret", null)
+        if (!existing.isNullOrBlank()) return existing
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        val generated = bytes.joinToString("") { "%02x".format(it) }
+        check(preferences.edit().putString("secret", generated).commit()) {
+            "无法持久保存 Native API 认证密钥"
+        }
+        return generated
+    }
+
+    /**
+     * Enable the loopback administration API with a persistent bearer secret.
+     * Anonymous loopback access is deliberately removed: it is read-only in
+     * current Honk Core and cannot authorize config_write.
+     */
+    private fun ensureNativeApi(content: String): String {
+        val secret = nativeApiSecret()
+        val existingApi = Regex("(?m)^(\\s*)native_api\\s*\\{([^}]*)\\}")
+        val existing = existingApi.find(content)
+        if (existing != null) {
+            val indent = existing.groupValues[1] + "    "
+            var body = existing.groupValues[2]
+            body = Regex("(?m)^[\\t ]*allow_anonymous_loopback[\\t ]*:[^\\r\\n]*\\r?\\n?").replace(body, "")
+            val settings = linkedMapOf(
+                "enabled" to "true",
+                "listen" to "'127.0.0.1:9527'",
+                "secret" to "'$secret'",
+                "config_write" to "true"
+            )
+            settings.forEach { (key, value) ->
+                val line = Regex("(?m)^([\\t ]*$key[\\t ]*:[\\t ]*).*$")
+                body = if (line.containsMatchIn(body)) {
+                    line.replace(body) { match -> match.groupValues[1] + value }
+                } else {
+                    body.trimEnd() + "\n" + indent + key + ": " + value
+                }
+            }
+            return content.replaceRange(
+                existing.range,
+                existing.groupValues[1] + "native_api {" + body + "\n" + existing.groupValues[1] + "}"
+            )
+        }
+        val apiBlock = """
+            native_api {
+                enabled: true
+                listen: '127.0.0.1:9527'
+                secret: '$secret'
+                config_write: true
+            }
+        """.trimIndent()
+        val experimental = Regex("(?m)^(\\s*)experimental\\s*\\{([\\s\\S]*?)^\\1\\}")
+        val match = experimental.find(content)
+        if (match == null) {
+            return content.trimEnd() + "\n\nexperimental {\n" +
+                apiBlock.prependIndent("    ") + "\n}\n"
+        }
+        val indent = match.groupValues[1]
+        val body = match.groupValues[2]
+        val updated = body.trimEnd() + "\n" + apiBlock.prependIndent(indent + "    ") + "\n" + indent
+        return content.replaceRange(match.range, indent + "experimental {" + updated + "}")
+    }
+
+    private fun normalizeConfigContent(content: String): String? {
+        val dataDir = Regex("(?m)^([\\t ]*data_dir[\\t ]*:[\\t ]*).*$")
+        val match = dataDir.find(content) ?: return null
+        var normalized = content.replaceRange(match.range, match.groupValues[1] + "'$DATA_DIR'")
+
+        // Honk resolves external_ui as a filesystem path. Make relative dashboard
+        // paths deterministic under global.data_dir so download and ServeDir agree.
+        val externalUi = Regex("(?m)^([\\t ]*external_ui[\\t ]*:[\\t ]*)['\\\"]([^'\\\"]*)['\\\"]")
+        normalized = externalUi.replace(normalized) { item ->
+            val value = item.groupValues[2].trim()
+            if (value.isEmpty() || value.startsWith("/")) {
+                item.value
+            } else {
+                val segments = value.split('/')
+                if (segments.any { it == ".." || it == "." || it.isEmpty() }) {
+                    item.value
+                } else {
+                    item.groupValues[1] + "'$DATA_DIR/$value'"
+                }
+            }
+        }
+        normalized = ensureNativeApi(normalized)
+        return normalized
+    }
+
+    /**\n     * Imports the just-saved -c config tree into Honk's active SQLite revision.
+     * The endpoint is loopback-only and enabled by this app's native_api config.
+     */
+    private fun markConfigSyncComplete(): RootResult =
+        root("rm -f '$CONFIG_PENDING'")
+
+    private fun syncConfigDatabase(forceReplace: Boolean = false): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return RootResult(0, "配置已保存到文件；Core 当前未运行，已标记为下次启动时导入")
+        }
+        val pending = root("test -f '$CONFIG_PENDING'")
+        val shouldReplace = forceReplace || pending.ok
+        if (!shouldReplace) {
+            var check: HttpURLConnection? = null
+            try {
+                check = (URL("http://127.0.0.1:9527/api/v1/config")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 1500
+                    readTimeout = 4000
+                    setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                    setRequestProperty("Cache-Control", "no-store")
+                }
+                val status = check.responseCode
+                val body = (if (status in 200..299) check.inputStream else check.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    return RootResult(1, "无法确认 Core 配置数据库状态（HTTP $status），为防止覆盖 Doona 配置，已取消导入：${body.take(250)}")
+                }
+                val store = JSONObject(body).optJSONObject("x-honk")?.optJSONObject("store")
+                if (store != null && store.optString("kind") == "db" && store.optBoolean("recorded")) {
+                    return RootResult(0, "检测到数据库已有正式活动版本，保留 Doona/Core 配置，不从旧 config.dae 覆盖")
+                }
+            } catch (error: Exception) {
+                return RootResult(1, "无法确认 Core 配置数据库状态，为防止覆盖现有配置，已取消导入：" + (error.message ?: "unknown"))
+            } finally {
+                check?.disconnect()
+            }
+        }
+        var lastError = "Native API 暂不可用"
+        val idempotencyKey = "honk-android-config-${System.currentTimeMillis()}"
+        repeat(8) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/import")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 1500
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                    setRequestProperty("Idempotency-Key", idempotencyKey)
+                }
+                connection.outputStream.use { it.write("""{"replace":true}""".toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status == 202) {
+                    val operationId = try { JSONObject(body).optString("operation_id") } catch (_: Exception) { "" }
+                    if (operationId.isBlank()) {
+                        return RootResult(1, "Core 已接收配置导入，但未返回 operation_id：${body.take(300)}")
+                    }
+                    repeat(60) {
+                        var poll: HttpURLConnection? = null
+                        try {
+                            poll = (URL("http://127.0.0.1:9527/api/v1/operations/$operationId")
+                                .openConnection() as HttpURLConnection).apply {
+                                requestMethod = "GET"
+                                connectTimeout = 1500
+                                readTimeout = 3000
+                                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                            }
+                            val pollStatus = poll.responseCode
+                            val pollBody = (if (pollStatus in 200..299) poll.inputStream else poll.errorStream)
+                                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                            if (pollStatus !in 200..299) {
+                                lastError = "操作状态查询 HTTP $pollStatus: ${pollBody.take(250)}"
+                            } else {
+                                val result = JSONObject(pollBody)
+                                when (result.optString("status")) {
+                                    "succeeded" -> {
+                                        val cleared = markConfigSyncComplete()
+                                        return RootResult(cleared.code, "配置已导入并激活到 Core 数据库活动版本" + if (!cleared.ok) "\n清除待导入标记失败：${cleared.output}" else "")
+                                    }
+                                    "failed" -> {
+                                        val error = result.optJSONObject("error")
+                                        return RootResult(1, "Core 配置导入失败：${error?.optString("message") ?: pollBody.take(300)}")
+                                    }
+                                }
+                            }
+                        } catch (error: Exception) {
+                            lastError = error.message ?: error.javaClass.simpleName
+                        } finally {
+                            poll?.disconnect()
+                        }
+                        try { Thread.sleep(500) } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return RootResult(1, "等待 Core 配置导入完成时被中断")
+                        }
+                    }
+                    return RootResult(1, "Core 已接收配置导入，但等待激活超时：$lastError")
+                }
+                lastError = "HTTP $status: " + body.take(300)
+                if (status in 400..499) return RootResult(1, "配置文件已保存，但 Core 数据库同步被拒绝：$lastError")
+            } catch (error: Exception) {
+                lastError = error.message ?: error.javaClass.simpleName
+            } finally {
+                connection?.disconnect()
+            }
+            try { Thread.sleep(500) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return RootResult(1, "等待 Core 数据库同步时被中断")
+            }
+        }
+        return RootResult(1, "配置文件已保存，但 Core 数据库尚未同步：$lastError。下次从应用启动服务时会再次同步。")
+    }
+
+    fun validateConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalized = normalizeConfigContent(content)
+            ?: return RootResult(1, "配置校检失败：未找到 global.data_dir，请补充 data_dir 配置")
+        val staged = File(context.cacheDir, "honk-config-check.dae")
+        return try {
+            staged.writeText(normalized)
+            root(
+                """
+                set -eu
+                test -x '$CORE' || { echo 'honk-core 尚未安装'; exit 1; }
+                RUN_DIR='/data/adb/honk-only/run'
+                mkdir -p "${'$'}RUN_DIR"
+                chmod 0700 "${'$'}RUN_DIR"
+                test -d "${'$'}RUN_DIR" && test -w "${'$'}RUN_DIR" || { echo "校检临时目录不可写：${'$'}RUN_DIR"; exit 1; }
+                candidate=$(mktemp "${'$'}RUN_DIR/config-check.XXXXXX")
+                trap 'rm -f "${'$'}candidate"' EXIT
+                cp ${q(staged.absolutePath)} "${'$'}candidate"
+                chmod 0600 "${'$'}candidate"
+                set +e
+                HONK_RUN_DIR='/data/adb/honk-only/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '/data/adb/honk-only/honk' -f "${'$'}candidate"
+                code=${'$'}?
+                rm -f "${'$'}candidate"
+                exit "${'$'}code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    private fun isNativeApiWriteAuthFailure(message: String): Boolean {
+        val lower = message.lowercase()
+        return lower.contains("http 401") || lower.contains("http 403") ||
+            lower.contains("configuration administration requires") ||
+            lower.contains("config_write") ||
+            lower.contains("bearer secret") ||
+            lower.contains("anonymous loopback is read-only")
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                : > '$CONFIG_PENDING'
+                chmod 0600 '$CONFIG_PENDING'
+                echo '配置已保存，旧配置备份为 config.dae.bak；已登记数据库同步任务'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            if (!normalized.ok) return normalized
+            var synced = syncConfigDatabase(forceReplace = true)
+            var recoveryOutput = ""
+            // A running Core may have been started before this app installed its
+            // authenticated config_write credentials. Read-only export can still
+            // work in that state, while config/import is rejected (401/403).
+            // Restart once through boxctl so the persisted bearer secret and
+            // config_write=true are loaded, then retry via start()'s pending import.
+            if (!synced.ok && isNativeApiWriteAuthFailure(synced.output)) {
+                val recovered = restart()
+                if (recovered.ok) {
+                    synced = RootResult(0, "已补齐 Native API 配置写入授权，并在受控重启后将配置导入活动数据库")
+                    recoveryOutput = recovered.output
+                } else {
+                    recoveryOutput = "自动恢复配置写入授权失败；新配置仍保存在 config.dae，旧配置备份为 config.dae.bak。\n" + recovered.output
+                }
+            }
+            val syncOutput = if (synced.ok) {
+                synced.output
+            } else {
+                synced.output + "\n新配置文件已保存；Core 活动数据库尚未确认更新，未继续重启以避免反复中断网络。"
+            }
+            RootResult(
+                synced.code,
+                listOf("配置校检通过", saved.output, normalized.output, syncOutput, recoveryOutput)
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }
+    fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
+        val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
+        return DatabaseBootstrap.readWifiSettings(context, HOME)
+    }
+
+    fun saveWifiSettings(settings: WifiServiceSettings): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
+        if (!saved.ok) return saved
+        val monitor = root("$BOXCTL --home $HOME monitor restart")
+        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\n"))
+    }
+
+    fun readLogs(source: String = "all"): RootResult {
+        val files = when (source) {
+            "core" -> listOf("$HOME/run/honk.log", "$HOME/honk/run/honk.log")
+            "service" -> listOf("$HOME/run/service.log", "$HOME/honk/run/service.log")
+            "monitor" -> listOf("$HOME/run/net.log")
+            "boot" -> listOf("$HOME/run/boot.log")
+            else -> listOf("$HOME/run/honk.log", "$HOME/run/service.log", "$HOME/run/net.log", "$HOME/run/boot.log", "$HOME/honk/run/honk.log", "$HOME/honk/run/service.log")
+        }
+        val paths = files.joinToString(" ") { q(it) }
+        return root(
+            """
+            found=0
+            for f in $paths; do
+              [ -f "${'$'}f" ] || continue
+              found=1
+              echo "===== ${'$'}f ====="
+              tail -n 300 "${'$'}f"
+            done
+            if [ "${'$'}found" -eq 0 ]; then echo '所选日志暂不可用'; fi
+            """.trimIndent()
+        )
+    }
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}watcher_pid" in *[!0-9]*|'') watcher_pid="";; esac
+          if [ -n "${'" ] && kill -0 "$watcher_pid" 2>/dev/null && grep -q 'wan-watch.sh' "/proc/$watcher_pid/cmdline" 2>/dev/null; then
+            kill "$watcher_pid" 2>/dev/null || true
+          fi
+        fi
+        '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down
+        echo 'WAN 接口监控与 Honk 服务已停止'
+        """.trimIndent()
+    )
+
+    /**
+     * While Core is running, read the database-backed active configuration through
+     * the authenticated archive export. Never silently show a stale config.dae.
+     * When Core is stopped, config.dae is the staged source for the next start.
+     */
+    fun readConfig(): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return root("if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi")
+        }
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/export?kind=archive")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2000
+                readTimeout = 10000
+                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                setRequestProperty("Cache-Control", "no-store")
+            }
+            val status = connection.responseCode
+            val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status in 200..299) RootResult(0, body)
+            else RootResult(1, "无法读取 Core 数据库中的活动配置（HTTP $status）：${body.take(300)}")
+        } catch (error: Exception) {
+            RootResult(1, "无法读取 Core 数据库中的活动配置：" + (error.message ?: error.javaClass.simpleName))
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun syncConfigFileFromDatabase(): RootResult {
+        val exported = readConfig()
+        if (!exported.ok) return exported
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val staged = File(context.cacheDir, "config.active.dae")
+        return try {
+            staged.writeText(exported.output)
+            root(
+                """
+                set -eu
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '已将 Core 数据库活动配置同步到 config.dae'
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "同步活动配置文件失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    /**
+     * The configuration import API is opt-in in Honk. Enable its loopback-only
+     * administrative endpoint so the app can import the saved -c tree into --store db.
+     */
+    /** A stable per-install bearer credential shared by the Core config and API client. */
+    private fun nativeApiSecret(): String {
+        val context = appContext ?: throw IllegalStateException("应用运行环境尚未初始化")
+        val preferences = context.getSharedPreferences("native_api_auth", Context.MODE_PRIVATE)
+        val existing = preferences.getString("secret", null)
+        if (!existing.isNullOrBlank()) return existing
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        val generated = bytes.joinToString("") { "%02x".format(it) }
+        check(preferences.edit().putString("secret", generated).commit()) {
+            "无法持久保存 Native API 认证密钥"
+        }
+        return generated
+    }
+
+    /**
+     * Enable the loopback administration API with a persistent bearer secret.
+     * Anonymous loopback access is deliberately removed: it is read-only in
+     * current Honk Core and cannot authorize config_write.
+     */
+    private fun ensureNativeApi(content: String): String {
+        val secret = nativeApiSecret()
+        val existingApi = Regex("(?m)^(\\s*)native_api\\s*\\{([^}]*)\\}")
+        val existing = existingApi.find(content)
+        if (existing != null) {
+            val indent = existing.groupValues[1] + "    "
+            var body = existing.groupValues[2]
+            body = Regex("(?m)^[\\t ]*allow_anonymous_loopback[\\t ]*:[^\\r\\n]*\\r?\\n?").replace(body, "")
+            val settings = linkedMapOf(
+                "enabled" to "true",
+                "listen" to "'127.0.0.1:9527'",
+                "secret" to "'$secret'",
+                "config_write" to "true"
+            )
+            settings.forEach { (key, value) ->
+                val line = Regex("(?m)^([\\t ]*$key[\\t ]*:[\\t ]*).*$")
+                body = if (line.containsMatchIn(body)) {
+                    line.replace(body) { match -> match.groupValues[1] + value }
+                } else {
+                    body.trimEnd() + "\n" + indent + key + ": " + value
+                }
+            }
+            return content.replaceRange(
+                existing.range,
+                existing.groupValues[1] + "native_api {" + body + "\n" + existing.groupValues[1] + "}"
+            )
+        }
+        val apiBlock = """
+            native_api {
+                enabled: true
+                listen: '127.0.0.1:9527'
+                secret: '$secret'
+                config_write: true
+            }
+        """.trimIndent()
+        val experimental = Regex("(?m)^(\\s*)experimental\\s*\\{([\\s\\S]*?)^\\1\\}")
+        val match = experimental.find(content)
+        if (match == null) {
+            return content.trimEnd() + "\n\nexperimental {\n" +
+                apiBlock.prependIndent("    ") + "\n}\n"
+        }
+        val indent = match.groupValues[1]
+        val body = match.groupValues[2]
+        val updated = body.trimEnd() + "\n" + apiBlock.prependIndent(indent + "    ") + "\n" + indent
+        return content.replaceRange(match.range, indent + "experimental {" + updated + "}")
+    }
+
+    private fun normalizeConfigContent(content: String): String? {
+        val dataDir = Regex("(?m)^([\\t ]*data_dir[\\t ]*:[\\t ]*).*$")
+        val match = dataDir.find(content) ?: return null
+        var normalized = content.replaceRange(match.range, match.groupValues[1] + "'$DATA_DIR'")
+
+        // Honk resolves external_ui as a filesystem path. Make relative dashboard
+        // paths deterministic under global.data_dir so download and ServeDir agree.
+        val externalUi = Regex("(?m)^([\\t ]*external_ui[\\t ]*:[\\t ]*)['\\\"]([^'\\\"]*)['\\\"]")
+        normalized = externalUi.replace(normalized) { item ->
+            val value = item.groupValues[2].trim()
+            if (value.isEmpty() || value.startsWith("/")) {
+                item.value
+            } else {
+                val segments = value.split('/')
+                if (segments.any { it == ".." || it == "." || it.isEmpty() }) {
+                    item.value
+                } else {
+                    item.groupValues[1] + "'$DATA_DIR/$value'"
+                }
+            }
+        }
+        normalized = ensureNativeApi(normalized)
+        return normalized
+    }
+
+    /**\n     * Imports the just-saved -c config tree into Honk's active SQLite revision.
+     * The endpoint is loopback-only and enabled by this app's native_api config.
+     */
+    private fun markConfigSyncComplete(): RootResult =
+        root("rm -f '$CONFIG_PENDING'")
+
+    private fun syncConfigDatabase(forceReplace: Boolean = false): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return RootResult(0, "配置已保存到文件；Core 当前未运行，已标记为下次启动时导入")
+        }
+        val pending = root("test -f '$CONFIG_PENDING'")
+        val shouldReplace = forceReplace || pending.ok
+        if (!shouldReplace) {
+            var check: HttpURLConnection? = null
+            try {
+                check = (URL("http://127.0.0.1:9527/api/v1/config")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 1500
+                    readTimeout = 4000
+                    setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                    setRequestProperty("Cache-Control", "no-store")
+                }
+                val status = check.responseCode
+                val body = (if (status in 200..299) check.inputStream else check.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    return RootResult(1, "无法确认 Core 配置数据库状态（HTTP $status），为防止覆盖 Doona 配置，已取消导入：${body.take(250)}")
+                }
+                val store = JSONObject(body).optJSONObject("x-honk")?.optJSONObject("store")
+                if (store != null && store.optString("kind") == "db" && store.optBoolean("recorded")) {
+                    return RootResult(0, "检测到数据库已有正式活动版本，保留 Doona/Core 配置，不从旧 config.dae 覆盖")
+                }
+            } catch (error: Exception) {
+                return RootResult(1, "无法确认 Core 配置数据库状态，为防止覆盖现有配置，已取消导入：" + (error.message ?: "unknown"))
+            } finally {
+                check?.disconnect()
+            }
+        }
+        var lastError = "Native API 暂不可用"
+        val idempotencyKey = "honk-android-config-${System.currentTimeMillis()}"
+        repeat(8) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/import")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 1500
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                    setRequestProperty("Idempotency-Key", idempotencyKey)
+                }
+                connection.outputStream.use { it.write("""{"replace":true}""".toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status == 202) {
+                    val operationId = try { JSONObject(body).optString("operation_id") } catch (_: Exception) { "" }
+                    if (operationId.isBlank()) {
+                        return RootResult(1, "Core 已接收配置导入，但未返回 operation_id：${body.take(300)}")
+                    }
+                    repeat(60) {
+                        var poll: HttpURLConnection? = null
+                        try {
+                            poll = (URL("http://127.0.0.1:9527/api/v1/operations/$operationId")
+                                .openConnection() as HttpURLConnection).apply {
+                                requestMethod = "GET"
+                                connectTimeout = 1500
+                                readTimeout = 3000
+                                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                            }
+                            val pollStatus = poll.responseCode
+                            val pollBody = (if (pollStatus in 200..299) poll.inputStream else poll.errorStream)
+                                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                            if (pollStatus !in 200..299) {
+                                lastError = "操作状态查询 HTTP $pollStatus: ${pollBody.take(250)}"
+                            } else {
+                                val result = JSONObject(pollBody)
+                                when (result.optString("status")) {
+                                    "succeeded" -> {
+                                        val cleared = markConfigSyncComplete()
+                                        return RootResult(cleared.code, "配置已导入并激活到 Core 数据库活动版本" + if (!cleared.ok) "\n清除待导入标记失败：${cleared.output}" else "")
+                                    }
+                                    "failed" -> {
+                                        val error = result.optJSONObject("error")
+                                        return RootResult(1, "Core 配置导入失败：${error?.optString("message") ?: pollBody.take(300)}")
+                                    }
+                                }
+                            }
+                        } catch (error: Exception) {
+                            lastError = error.message ?: error.javaClass.simpleName
+                        } finally {
+                            poll?.disconnect()
+                        }
+                        try { Thread.sleep(500) } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return RootResult(1, "等待 Core 配置导入完成时被中断")
+                        }
+                    }
+                    return RootResult(1, "Core 已接收配置导入，但等待激活超时：$lastError")
+                }
+                lastError = "HTTP $status: " + body.take(300)
+                if (status in 400..499) return RootResult(1, "配置文件已保存，但 Core 数据库同步被拒绝：$lastError")
+            } catch (error: Exception) {
+                lastError = error.message ?: error.javaClass.simpleName
+            } finally {
+                connection?.disconnect()
+            }
+            try { Thread.sleep(500) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return RootResult(1, "等待 Core 数据库同步时被中断")
+            }
+        }
+        return RootResult(1, "配置文件已保存，但 Core 数据库尚未同步：$lastError。下次从应用启动服务时会再次同步。")
+    }
+
+    fun validateConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalized = normalizeConfigContent(content)
+            ?: return RootResult(1, "配置校检失败：未找到 global.data_dir，请补充 data_dir 配置")
+        val staged = File(context.cacheDir, "honk-config-check.dae")
+        return try {
+            staged.writeText(normalized)
+            root(
+                """
+                set -eu
+                test -x '$CORE' || { echo 'honk-core 尚未安装'; exit 1; }
+                RUN_DIR='/data/adb/honk-only/run'
+                mkdir -p "${'$'}RUN_DIR"
+                chmod 0700 "${'$'}RUN_DIR"
+                test -d "${'$'}RUN_DIR" && test -w "${'$'}RUN_DIR" || { echo "校检临时目录不可写：${'$'}RUN_DIR"; exit 1; }
+                candidate=$(mktemp "${'$'}RUN_DIR/config-check.XXXXXX")
+                trap 'rm -f "${'$'}candidate"' EXIT
+                cp ${q(staged.absolutePath)} "${'$'}candidate"
+                chmod 0600 "${'$'}candidate"
+                set +e
+                HONK_RUN_DIR='/data/adb/honk-only/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '/data/adb/honk-only/honk' -f "${'$'}candidate"
+                code=${'$'}?
+                rm -f "${'$'}candidate"
+                exit "${'$'}code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    private fun isNativeApiWriteAuthFailure(message: String): Boolean {
+        val lower = message.lowercase()
+        return lower.contains("http 401") || lower.contains("http 403") ||
+            lower.contains("configuration administration requires") ||
+            lower.contains("config_write") ||
+            lower.contains("bearer secret") ||
+            lower.contains("anonymous loopback is read-only")
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                : > '$CONFIG_PENDING'
+                chmod 0600 '$CONFIG_PENDING'
+                echo '配置已保存，旧配置备份为 config.dae.bak；已登记数据库同步任务'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            if (!normalized.ok) return normalized
+            var synced = syncConfigDatabase(forceReplace = true)
+            var recoveryOutput = ""
+            // A running Core may have been started before this app installed its
+            // authenticated config_write credentials. Read-only export can still
+            // work in that state, while config/import is rejected (401/403).
+            // Restart once through boxctl so the persisted bearer secret and
+            // config_write=true are loaded, then retry via start()'s pending import.
+            if (!synced.ok && isNativeApiWriteAuthFailure(synced.output)) {
+                val recovered = restart()
+                if (recovered.ok) {
+                    synced = RootResult(0, "已补齐 Native API 配置写入授权，并在受控重启后将配置导入活动数据库")
+                    recoveryOutput = recovered.output
+                } else {
+                    recoveryOutput = "自动恢复配置写入授权失败；新配置仍保存在 config.dae，旧配置备份为 config.dae.bak。\n" + recovered.output
+                }
+            }
+            val syncOutput = if (synced.ok) {
+                synced.output
+            } else {
+                synced.output + "\n新配置文件已保存；Core 活动数据库尚未确认更新，未继续重启以避免反复中断网络。"
+            }
+            RootResult(
+                synced.code,
+                listOf("配置校检通过", saved.output, normalized.output, syncOutput, recoveryOutput)
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }
+    fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
+        val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
+        return DatabaseBootstrap.readWifiSettings(context, HOME)
+    }
+
+    fun saveWifiSettings(settings: WifiServiceSettings): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
+        if (!saved.ok) return saved
+        val monitor = root("$BOXCTL --home $HOME monitor restart")
+        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\n"))
+    }
+
+    fun readLogs(source: String = "all"): RootResult {
+        val files = when (source) {
+            "core" -> listOf("$HOME/run/honk.log", "$HOME/honk/run/honk.log")
+            "service" -> listOf("$HOME/run/service.log", "$HOME/honk/run/service.log")
+            "monitor" -> listOf("$HOME/run/net.log")
+            "boot" -> listOf("$HOME/run/boot.log")
+            else -> listOf("$HOME/run/honk.log", "$HOME/run/service.log", "$HOME/run/net.log", "$HOME/run/boot.log", "$HOME/honk/run/honk.log", "$HOME/honk/run/service.log")
+        }
+        val paths = files.joinToString(" ") { q(it) }
+        return root(
+            """
+            found=0
+            for f in $paths; do
+              [ -f "${'$'}f" ] || continue
+              found=1
+              echo "===== ${'$'}f ====="
+              tail -n 300 "${'$'}f"
+            done
+            if [ "${'$'}found" -eq 0 ]; then echo '所选日志暂不可用'; fi
+            """.trimIndent()
+        )
+    }
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}watcher_pid" ] && kill -0 "${'" 2>/dev/null && grep -q 'wan-watch.sh' "/proc/$watcher_pid/cmdline" 2>/dev/null; then
+            kill "$watcher_pid" 2>/dev/null || true
+          fi
+        fi
+        '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down
+        echo 'WAN 接口监控与 Honk 服务已停止'
+        """.trimIndent()
+    )
+
+    /**
+     * While Core is running, read the database-backed active configuration through
+     * the authenticated archive export. Never silently show a stale config.dae.
+     * When Core is stopped, config.dae is the staged source for the next start.
+     */
+    fun readConfig(): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return root("if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi")
+        }
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/export?kind=archive")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2000
+                readTimeout = 10000
+                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                setRequestProperty("Cache-Control", "no-store")
+            }
+            val status = connection.responseCode
+            val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status in 200..299) RootResult(0, body)
+            else RootResult(1, "无法读取 Core 数据库中的活动配置（HTTP $status）：${body.take(300)}")
+        } catch (error: Exception) {
+            RootResult(1, "无法读取 Core 数据库中的活动配置：" + (error.message ?: error.javaClass.simpleName))
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun syncConfigFileFromDatabase(): RootResult {
+        val exported = readConfig()
+        if (!exported.ok) return exported
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val staged = File(context.cacheDir, "config.active.dae")
+        return try {
+            staged.writeText(exported.output)
+            root(
+                """
+                set -eu
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '已将 Core 数据库活动配置同步到 config.dae'
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "同步活动配置文件失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    /**
+     * The configuration import API is opt-in in Honk. Enable its loopback-only
+     * administrative endpoint so the app can import the saved -c tree into --store db.
+     */
+    /** A stable per-install bearer credential shared by the Core config and API client. */
+    private fun nativeApiSecret(): String {
+        val context = appContext ?: throw IllegalStateException("应用运行环境尚未初始化")
+        val preferences = context.getSharedPreferences("native_api_auth", Context.MODE_PRIVATE)
+        val existing = preferences.getString("secret", null)
+        if (!existing.isNullOrBlank()) return existing
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        val generated = bytes.joinToString("") { "%02x".format(it) }
+        check(preferences.edit().putString("secret", generated).commit()) {
+            "无法持久保存 Native API 认证密钥"
+        }
+        return generated
+    }
+
+    /**
+     * Enable the loopback administration API with a persistent bearer secret.
+     * Anonymous loopback access is deliberately removed: it is read-only in
+     * current Honk Core and cannot authorize config_write.
+     */
+    private fun ensureNativeApi(content: String): String {
+        val secret = nativeApiSecret()
+        val existingApi = Regex("(?m)^(\\s*)native_api\\s*\\{([^}]*)\\}")
+        val existing = existingApi.find(content)
+        if (existing != null) {
+            val indent = existing.groupValues[1] + "    "
+            var body = existing.groupValues[2]
+            body = Regex("(?m)^[\\t ]*allow_anonymous_loopback[\\t ]*:[^\\r\\n]*\\r?\\n?").replace(body, "")
+            val settings = linkedMapOf(
+                "enabled" to "true",
+                "listen" to "'127.0.0.1:9527'",
+                "secret" to "'$secret'",
+                "config_write" to "true"
+            )
+            settings.forEach { (key, value) ->
+                val line = Regex("(?m)^([\\t ]*$key[\\t ]*:[\\t ]*).*$")
+                body = if (line.containsMatchIn(body)) {
+                    line.replace(body) { match -> match.groupValues[1] + value }
+                } else {
+                    body.trimEnd() + "\n" + indent + key + ": " + value
+                }
+            }
+            return content.replaceRange(
+                existing.range,
+                existing.groupValues[1] + "native_api {" + body + "\n" + existing.groupValues[1] + "}"
+            )
+        }
+        val apiBlock = """
+            native_api {
+                enabled: true
+                listen: '127.0.0.1:9527'
+                secret: '$secret'
+                config_write: true
+            }
+        """.trimIndent()
+        val experimental = Regex("(?m)^(\\s*)experimental\\s*\\{([\\s\\S]*?)^\\1\\}")
+        val match = experimental.find(content)
+        if (match == null) {
+            return content.trimEnd() + "\n\nexperimental {\n" +
+                apiBlock.prependIndent("    ") + "\n}\n"
+        }
+        val indent = match.groupValues[1]
+        val body = match.groupValues[2]
+        val updated = body.trimEnd() + "\n" + apiBlock.prependIndent(indent + "    ") + "\n" + indent
+        return content.replaceRange(match.range, indent + "experimental {" + updated + "}")
+    }
+
+    private fun normalizeConfigContent(content: String): String? {
+        val dataDir = Regex("(?m)^([\\t ]*data_dir[\\t ]*:[\\t ]*).*$")
+        val match = dataDir.find(content) ?: return null
+        var normalized = content.replaceRange(match.range, match.groupValues[1] + "'$DATA_DIR'")
+
+        // Honk resolves external_ui as a filesystem path. Make relative dashboard
+        // paths deterministic under global.data_dir so download and ServeDir agree.
+        val externalUi = Regex("(?m)^([\\t ]*external_ui[\\t ]*:[\\t ]*)['\\\"]([^'\\\"]*)['\\\"]")
+        normalized = externalUi.replace(normalized) { item ->
+            val value = item.groupValues[2].trim()
+            if (value.isEmpty() || value.startsWith("/")) {
+                item.value
+            } else {
+                val segments = value.split('/')
+                if (segments.any { it == ".." || it == "." || it.isEmpty() }) {
+                    item.value
+                } else {
+                    item.groupValues[1] + "'$DATA_DIR/$value'"
+                }
+            }
+        }
+        normalized = ensureNativeApi(normalized)
+        return normalized
+    }
+
+    /**\n     * Imports the just-saved -c config tree into Honk's active SQLite revision.
+     * The endpoint is loopback-only and enabled by this app's native_api config.
+     */
+    private fun markConfigSyncComplete(): RootResult =
+        root("rm -f '$CONFIG_PENDING'")
+
+    private fun syncConfigDatabase(forceReplace: Boolean = false): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return RootResult(0, "配置已保存到文件；Core 当前未运行，已标记为下次启动时导入")
+        }
+        val pending = root("test -f '$CONFIG_PENDING'")
+        val shouldReplace = forceReplace || pending.ok
+        if (!shouldReplace) {
+            var check: HttpURLConnection? = null
+            try {
+                check = (URL("http://127.0.0.1:9527/api/v1/config")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 1500
+                    readTimeout = 4000
+                    setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                    setRequestProperty("Cache-Control", "no-store")
+                }
+                val status = check.responseCode
+                val body = (if (status in 200..299) check.inputStream else check.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    return RootResult(1, "无法确认 Core 配置数据库状态（HTTP $status），为防止覆盖 Doona 配置，已取消导入：${body.take(250)}")
+                }
+                val store = JSONObject(body).optJSONObject("x-honk")?.optJSONObject("store")
+                if (store != null && store.optString("kind") == "db" && store.optBoolean("recorded")) {
+                    return RootResult(0, "检测到数据库已有正式活动版本，保留 Doona/Core 配置，不从旧 config.dae 覆盖")
+                }
+            } catch (error: Exception) {
+                return RootResult(1, "无法确认 Core 配置数据库状态，为防止覆盖现有配置，已取消导入：" + (error.message ?: "unknown"))
+            } finally {
+                check?.disconnect()
+            }
+        }
+        var lastError = "Native API 暂不可用"
+        val idempotencyKey = "honk-android-config-${System.currentTimeMillis()}"
+        repeat(8) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/import")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 1500
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                    setRequestProperty("Idempotency-Key", idempotencyKey)
+                }
+                connection.outputStream.use { it.write("""{"replace":true}""".toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status == 202) {
+                    val operationId = try { JSONObject(body).optString("operation_id") } catch (_: Exception) { "" }
+                    if (operationId.isBlank()) {
+                        return RootResult(1, "Core 已接收配置导入，但未返回 operation_id：${body.take(300)}")
+                    }
+                    repeat(60) {
+                        var poll: HttpURLConnection? = null
+                        try {
+                            poll = (URL("http://127.0.0.1:9527/api/v1/operations/$operationId")
+                                .openConnection() as HttpURLConnection).apply {
+                                requestMethod = "GET"
+                                connectTimeout = 1500
+                                readTimeout = 3000
+                                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                            }
+                            val pollStatus = poll.responseCode
+                            val pollBody = (if (pollStatus in 200..299) poll.inputStream else poll.errorStream)
+                                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                            if (pollStatus !in 200..299) {
+                                lastError = "操作状态查询 HTTP $pollStatus: ${pollBody.take(250)}"
+                            } else {
+                                val result = JSONObject(pollBody)
+                                when (result.optString("status")) {
+                                    "succeeded" -> {
+                                        val cleared = markConfigSyncComplete()
+                                        return RootResult(cleared.code, "配置已导入并激活到 Core 数据库活动版本" + if (!cleared.ok) "\n清除待导入标记失败：${cleared.output}" else "")
+                                    }
+                                    "failed" -> {
+                                        val error = result.optJSONObject("error")
+                                        return RootResult(1, "Core 配置导入失败：${error?.optString("message") ?: pollBody.take(300)}")
+                                    }
+                                }
+                            }
+                        } catch (error: Exception) {
+                            lastError = error.message ?: error.javaClass.simpleName
+                        } finally {
+                            poll?.disconnect()
+                        }
+                        try { Thread.sleep(500) } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return RootResult(1, "等待 Core 配置导入完成时被中断")
+                        }
+                    }
+                    return RootResult(1, "Core 已接收配置导入，但等待激活超时：$lastError")
+                }
+                lastError = "HTTP $status: " + body.take(300)
+                if (status in 400..499) return RootResult(1, "配置文件已保存，但 Core 数据库同步被拒绝：$lastError")
+            } catch (error: Exception) {
+                lastError = error.message ?: error.javaClass.simpleName
+            } finally {
+                connection?.disconnect()
+            }
+            try { Thread.sleep(500) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return RootResult(1, "等待 Core 数据库同步时被中断")
+            }
+        }
+        return RootResult(1, "配置文件已保存，但 Core 数据库尚未同步：$lastError。下次从应用启动服务时会再次同步。")
+    }
+
+    fun validateConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalized = normalizeConfigContent(content)
+            ?: return RootResult(1, "配置校检失败：未找到 global.data_dir，请补充 data_dir 配置")
+        val staged = File(context.cacheDir, "honk-config-check.dae")
+        return try {
+            staged.writeText(normalized)
+            root(
+                """
+                set -eu
+                test -x '$CORE' || { echo 'honk-core 尚未安装'; exit 1; }
+                RUN_DIR='/data/adb/honk-only/run'
+                mkdir -p "${'$'}RUN_DIR"
+                chmod 0700 "${'$'}RUN_DIR"
+                test -d "${'$'}RUN_DIR" && test -w "${'$'}RUN_DIR" || { echo "校检临时目录不可写：${'$'}RUN_DIR"; exit 1; }
+                candidate=$(mktemp "${'$'}RUN_DIR/config-check.XXXXXX")
+                trap 'rm -f "${'$'}candidate"' EXIT
+                cp ${q(staged.absolutePath)} "${'$'}candidate"
+                chmod 0600 "${'$'}candidate"
+                set +e
+                HONK_RUN_DIR='/data/adb/honk-only/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '/data/adb/honk-only/honk' -f "${'$'}candidate"
+                code=${'$'}?
+                rm -f "${'$'}candidate"
+                exit "${'$'}code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    private fun isNativeApiWriteAuthFailure(message: String): Boolean {
+        val lower = message.lowercase()
+        return lower.contains("http 401") || lower.contains("http 403") ||
+            lower.contains("configuration administration requires") ||
+            lower.contains("config_write") ||
+            lower.contains("bearer secret") ||
+            lower.contains("anonymous loopback is read-only")
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                : > '$CONFIG_PENDING'
+                chmod 0600 '$CONFIG_PENDING'
+                echo '配置已保存，旧配置备份为 config.dae.bak；已登记数据库同步任务'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            if (!normalized.ok) return normalized
+            var synced = syncConfigDatabase(forceReplace = true)
+            var recoveryOutput = ""
+            // A running Core may have been started before this app installed its
+            // authenticated config_write credentials. Read-only export can still
+            // work in that state, while config/import is rejected (401/403).
+            // Restart once through boxctl so the persisted bearer secret and
+            // config_write=true are loaded, then retry via start()'s pending import.
+            if (!synced.ok && isNativeApiWriteAuthFailure(synced.output)) {
+                val recovered = restart()
+                if (recovered.ok) {
+                    synced = RootResult(0, "已补齐 Native API 配置写入授权，并在受控重启后将配置导入活动数据库")
+                    recoveryOutput = recovered.output
+                } else {
+                    recoveryOutput = "自动恢复配置写入授权失败；新配置仍保存在 config.dae，旧配置备份为 config.dae.bak。\n" + recovered.output
+                }
+            }
+            val syncOutput = if (synced.ok) {
+                synced.output
+            } else {
+                synced.output + "\n新配置文件已保存；Core 活动数据库尚未确认更新，未继续重启以避免反复中断网络。"
+            }
+            RootResult(
+                synced.code,
+                listOf("配置校检通过", saved.output, normalized.output, syncOutput, recoveryOutput)
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }
+    fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
+        val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
+        return DatabaseBootstrap.readWifiSettings(context, HOME)
+    }
+
+    fun saveWifiSettings(settings: WifiServiceSettings): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
+        if (!saved.ok) return saved
+        val monitor = root("$BOXCTL --home $HOME monitor restart")
+        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\n"))
+    }
+
+    fun readLogs(source: String = "all"): RootResult {
+        val files = when (source) {
+            "core" -> listOf("$HOME/run/honk.log", "$HOME/honk/run/honk.log")
+            "service" -> listOf("$HOME/run/service.log", "$HOME/honk/run/service.log")
+            "monitor" -> listOf("$HOME/run/net.log")
+            "boot" -> listOf("$HOME/run/boot.log")
+            else -> listOf("$HOME/run/honk.log", "$HOME/run/service.log", "$HOME/run/net.log", "$HOME/run/boot.log", "$HOME/honk/run/honk.log", "$HOME/honk/run/service.log")
+        }
+        val paths = files.joinToString(" ") { q(it) }
+        return root(
+            """
+            found=0
+            for f in $paths; do
+              [ -f "${'$'}f" ] || continue
+              found=1
+              echo "===== ${'$'}f ====="
+              tail -n 300 "${'$'}f"
+            done
+            if [ "${'$'}found" -eq 0 ]; then echo '所选日志暂不可用'; fi
+            """.trimIndent()
+        )
+    }
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}watcher_pid" 2>/dev/null && grep -q 'wan-watch.sh' "/proc/${'/cmdline" 2>/dev/null; then
+            kill "$watcher_pid" 2>/dev/null || true
+          fi
+        fi
+        '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down
+        echo 'WAN 接口监控与 Honk 服务已停止'
+        """.trimIndent()
+    )
+
+    /**
+     * While Core is running, read the database-backed active configuration through
+     * the authenticated archive export. Never silently show a stale config.dae.
+     * When Core is stopped, config.dae is the staged source for the next start.
+     */
+    fun readConfig(): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return root("if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi")
+        }
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/export?kind=archive")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2000
+                readTimeout = 10000
+                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                setRequestProperty("Cache-Control", "no-store")
+            }
+            val status = connection.responseCode
+            val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status in 200..299) RootResult(0, body)
+            else RootResult(1, "无法读取 Core 数据库中的活动配置（HTTP $status）：${body.take(300)}")
+        } catch (error: Exception) {
+            RootResult(1, "无法读取 Core 数据库中的活动配置：" + (error.message ?: error.javaClass.simpleName))
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun syncConfigFileFromDatabase(): RootResult {
+        val exported = readConfig()
+        if (!exported.ok) return exported
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val staged = File(context.cacheDir, "config.active.dae")
+        return try {
+            staged.writeText(exported.output)
+            root(
+                """
+                set -eu
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '已将 Core 数据库活动配置同步到 config.dae'
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "同步活动配置文件失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    /**
+     * The configuration import API is opt-in in Honk. Enable its loopback-only
+     * administrative endpoint so the app can import the saved -c tree into --store db.
+     */
+    /** A stable per-install bearer credential shared by the Core config and API client. */
+    private fun nativeApiSecret(): String {
+        val context = appContext ?: throw IllegalStateException("应用运行环境尚未初始化")
+        val preferences = context.getSharedPreferences("native_api_auth", Context.MODE_PRIVATE)
+        val existing = preferences.getString("secret", null)
+        if (!existing.isNullOrBlank()) return existing
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        val generated = bytes.joinToString("") { "%02x".format(it) }
+        check(preferences.edit().putString("secret", generated).commit()) {
+            "无法持久保存 Native API 认证密钥"
+        }
+        return generated
+    }
+
+    /**
+     * Enable the loopback administration API with a persistent bearer secret.
+     * Anonymous loopback access is deliberately removed: it is read-only in
+     * current Honk Core and cannot authorize config_write.
+     */
+    private fun ensureNativeApi(content: String): String {
+        val secret = nativeApiSecret()
+        val existingApi = Regex("(?m)^(\\s*)native_api\\s*\\{([^}]*)\\}")
+        val existing = existingApi.find(content)
+        if (existing != null) {
+            val indent = existing.groupValues[1] + "    "
+            var body = existing.groupValues[2]
+            body = Regex("(?m)^[\\t ]*allow_anonymous_loopback[\\t ]*:[^\\r\\n]*\\r?\\n?").replace(body, "")
+            val settings = linkedMapOf(
+                "enabled" to "true",
+                "listen" to "'127.0.0.1:9527'",
+                "secret" to "'$secret'",
+                "config_write" to "true"
+            )
+            settings.forEach { (key, value) ->
+                val line = Regex("(?m)^([\\t ]*$key[\\t ]*:[\\t ]*).*$")
+                body = if (line.containsMatchIn(body)) {
+                    line.replace(body) { match -> match.groupValues[1] + value }
+                } else {
+                    body.trimEnd() + "\n" + indent + key + ": " + value
+                }
+            }
+            return content.replaceRange(
+                existing.range,
+                existing.groupValues[1] + "native_api {" + body + "\n" + existing.groupValues[1] + "}"
+            )
+        }
+        val apiBlock = """
+            native_api {
+                enabled: true
+                listen: '127.0.0.1:9527'
+                secret: '$secret'
+                config_write: true
+            }
+        """.trimIndent()
+        val experimental = Regex("(?m)^(\\s*)experimental\\s*\\{([\\s\\S]*?)^\\1\\}")
+        val match = experimental.find(content)
+        if (match == null) {
+            return content.trimEnd() + "\n\nexperimental {\n" +
+                apiBlock.prependIndent("    ") + "\n}\n"
+        }
+        val indent = match.groupValues[1]
+        val body = match.groupValues[2]
+        val updated = body.trimEnd() + "\n" + apiBlock.prependIndent(indent + "    ") + "\n" + indent
+        return content.replaceRange(match.range, indent + "experimental {" + updated + "}")
+    }
+
+    private fun normalizeConfigContent(content: String): String? {
+        val dataDir = Regex("(?m)^([\\t ]*data_dir[\\t ]*:[\\t ]*).*$")
+        val match = dataDir.find(content) ?: return null
+        var normalized = content.replaceRange(match.range, match.groupValues[1] + "'$DATA_DIR'")
+
+        // Honk resolves external_ui as a filesystem path. Make relative dashboard
+        // paths deterministic under global.data_dir so download and ServeDir agree.
+        val externalUi = Regex("(?m)^([\\t ]*external_ui[\\t ]*:[\\t ]*)['\\\"]([^'\\\"]*)['\\\"]")
+        normalized = externalUi.replace(normalized) { item ->
+            val value = item.groupValues[2].trim()
+            if (value.isEmpty() || value.startsWith("/")) {
+                item.value
+            } else {
+                val segments = value.split('/')
+                if (segments.any { it == ".." || it == "." || it.isEmpty() }) {
+                    item.value
+                } else {
+                    item.groupValues[1] + "'$DATA_DIR/$value'"
+                }
+            }
+        }
+        normalized = ensureNativeApi(normalized)
+        return normalized
+    }
+
+    /**\n     * Imports the just-saved -c config tree into Honk's active SQLite revision.
+     * The endpoint is loopback-only and enabled by this app's native_api config.
+     */
+    private fun markConfigSyncComplete(): RootResult =
+        root("rm -f '$CONFIG_PENDING'")
+
+    private fun syncConfigDatabase(forceReplace: Boolean = false): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return RootResult(0, "配置已保存到文件；Core 当前未运行，已标记为下次启动时导入")
+        }
+        val pending = root("test -f '$CONFIG_PENDING'")
+        val shouldReplace = forceReplace || pending.ok
+        if (!shouldReplace) {
+            var check: HttpURLConnection? = null
+            try {
+                check = (URL("http://127.0.0.1:9527/api/v1/config")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 1500
+                    readTimeout = 4000
+                    setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                    setRequestProperty("Cache-Control", "no-store")
+                }
+                val status = check.responseCode
+                val body = (if (status in 200..299) check.inputStream else check.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    return RootResult(1, "无法确认 Core 配置数据库状态（HTTP $status），为防止覆盖 Doona 配置，已取消导入：${body.take(250)}")
+                }
+                val store = JSONObject(body).optJSONObject("x-honk")?.optJSONObject("store")
+                if (store != null && store.optString("kind") == "db" && store.optBoolean("recorded")) {
+                    return RootResult(0, "检测到数据库已有正式活动版本，保留 Doona/Core 配置，不从旧 config.dae 覆盖")
+                }
+            } catch (error: Exception) {
+                return RootResult(1, "无法确认 Core 配置数据库状态，为防止覆盖现有配置，已取消导入：" + (error.message ?: "unknown"))
+            } finally {
+                check?.disconnect()
+            }
+        }
+        var lastError = "Native API 暂不可用"
+        val idempotencyKey = "honk-android-config-${System.currentTimeMillis()}"
+        repeat(8) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/import")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 1500
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                    setRequestProperty("Idempotency-Key", idempotencyKey)
+                }
+                connection.outputStream.use { it.write("""{"replace":true}""".toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status == 202) {
+                    val operationId = try { JSONObject(body).optString("operation_id") } catch (_: Exception) { "" }
+                    if (operationId.isBlank()) {
+                        return RootResult(1, "Core 已接收配置导入，但未返回 operation_id：${body.take(300)}")
+                    }
+                    repeat(60) {
+                        var poll: HttpURLConnection? = null
+                        try {
+                            poll = (URL("http://127.0.0.1:9527/api/v1/operations/$operationId")
+                                .openConnection() as HttpURLConnection).apply {
+                                requestMethod = "GET"
+                                connectTimeout = 1500
+                                readTimeout = 3000
+                                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                            }
+                            val pollStatus = poll.responseCode
+                            val pollBody = (if (pollStatus in 200..299) poll.inputStream else poll.errorStream)
+                                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                            if (pollStatus !in 200..299) {
+                                lastError = "操作状态查询 HTTP $pollStatus: ${pollBody.take(250)}"
+                            } else {
+                                val result = JSONObject(pollBody)
+                                when (result.optString("status")) {
+                                    "succeeded" -> {
+                                        val cleared = markConfigSyncComplete()
+                                        return RootResult(cleared.code, "配置已导入并激活到 Core 数据库活动版本" + if (!cleared.ok) "\n清除待导入标记失败：${cleared.output}" else "")
+                                    }
+                                    "failed" -> {
+                                        val error = result.optJSONObject("error")
+                                        return RootResult(1, "Core 配置导入失败：${error?.optString("message") ?: pollBody.take(300)}")
+                                    }
+                                }
+                            }
+                        } catch (error: Exception) {
+                            lastError = error.message ?: error.javaClass.simpleName
+                        } finally {
+                            poll?.disconnect()
+                        }
+                        try { Thread.sleep(500) } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return RootResult(1, "等待 Core 配置导入完成时被中断")
+                        }
+                    }
+                    return RootResult(1, "Core 已接收配置导入，但等待激活超时：$lastError")
+                }
+                lastError = "HTTP $status: " + body.take(300)
+                if (status in 400..499) return RootResult(1, "配置文件已保存，但 Core 数据库同步被拒绝：$lastError")
+            } catch (error: Exception) {
+                lastError = error.message ?: error.javaClass.simpleName
+            } finally {
+                connection?.disconnect()
+            }
+            try { Thread.sleep(500) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return RootResult(1, "等待 Core 数据库同步时被中断")
+            }
+        }
+        return RootResult(1, "配置文件已保存，但 Core 数据库尚未同步：$lastError。下次从应用启动服务时会再次同步。")
+    }
+
+    fun validateConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalized = normalizeConfigContent(content)
+            ?: return RootResult(1, "配置校检失败：未找到 global.data_dir，请补充 data_dir 配置")
+        val staged = File(context.cacheDir, "honk-config-check.dae")
+        return try {
+            staged.writeText(normalized)
+            root(
+                """
+                set -eu
+                test -x '$CORE' || { echo 'honk-core 尚未安装'; exit 1; }
+                RUN_DIR='/data/adb/honk-only/run'
+                mkdir -p "${'$'}RUN_DIR"
+                chmod 0700 "${'$'}RUN_DIR"
+                test -d "${'$'}RUN_DIR" && test -w "${'$'}RUN_DIR" || { echo "校检临时目录不可写：${'$'}RUN_DIR"; exit 1; }
+                candidate=$(mktemp "${'$'}RUN_DIR/config-check.XXXXXX")
+                trap 'rm -f "${'$'}candidate"' EXIT
+                cp ${q(staged.absolutePath)} "${'$'}candidate"
+                chmod 0600 "${'$'}candidate"
+                set +e
+                HONK_RUN_DIR='/data/adb/honk-only/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '/data/adb/honk-only/honk' -f "${'$'}candidate"
+                code=${'$'}?
+                rm -f "${'$'}candidate"
+                exit "${'$'}code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    private fun isNativeApiWriteAuthFailure(message: String): Boolean {
+        val lower = message.lowercase()
+        return lower.contains("http 401") || lower.contains("http 403") ||
+            lower.contains("configuration administration requires") ||
+            lower.contains("config_write") ||
+            lower.contains("bearer secret") ||
+            lower.contains("anonymous loopback is read-only")
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                : > '$CONFIG_PENDING'
+                chmod 0600 '$CONFIG_PENDING'
+                echo '配置已保存，旧配置备份为 config.dae.bak；已登记数据库同步任务'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            if (!normalized.ok) return normalized
+            var synced = syncConfigDatabase(forceReplace = true)
+            var recoveryOutput = ""
+            // A running Core may have been started before this app installed its
+            // authenticated config_write credentials. Read-only export can still
+            // work in that state, while config/import is rejected (401/403).
+            // Restart once through boxctl so the persisted bearer secret and
+            // config_write=true are loaded, then retry via start()'s pending import.
+            if (!synced.ok && isNativeApiWriteAuthFailure(synced.output)) {
+                val recovered = restart()
+                if (recovered.ok) {
+                    synced = RootResult(0, "已补齐 Native API 配置写入授权，并在受控重启后将配置导入活动数据库")
+                    recoveryOutput = recovered.output
+                } else {
+                    recoveryOutput = "自动恢复配置写入授权失败；新配置仍保存在 config.dae，旧配置备份为 config.dae.bak。\n" + recovered.output
+                }
+            }
+            val syncOutput = if (synced.ok) {
+                synced.output
+            } else {
+                synced.output + "\n新配置文件已保存；Core 活动数据库尚未确认更新，未继续重启以避免反复中断网络。"
+            }
+            RootResult(
+                synced.code,
+                listOf("配置校检通过", saved.output, normalized.output, syncOutput, recoveryOutput)
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }
+    fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
+        val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
+        return DatabaseBootstrap.readWifiSettings(context, HOME)
+    }
+
+    fun saveWifiSettings(settings: WifiServiceSettings): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
+        if (!saved.ok) return saved
+        val monitor = root("$BOXCTL --home $HOME monitor restart")
+        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\n"))
+    }
+
+    fun readLogs(source: String = "all"): RootResult {
+        val files = when (source) {
+            "core" -> listOf("$HOME/run/honk.log", "$HOME/honk/run/honk.log")
+            "service" -> listOf("$HOME/run/service.log", "$HOME/honk/run/service.log")
+            "monitor" -> listOf("$HOME/run/net.log")
+            "boot" -> listOf("$HOME/run/boot.log")
+            else -> listOf("$HOME/run/honk.log", "$HOME/run/service.log", "$HOME/run/net.log", "$HOME/run/boot.log", "$HOME/honk/run/honk.log", "$HOME/honk/run/service.log")
+        }
+        val paths = files.joinToString(" ") { q(it) }
+        return root(
+            """
+            found=0
+            for f in $paths; do
+              [ -f "${'$'}f" ] || continue
+              found=1
+              echo "===== ${'$'}f ====="
+              tail -n 300 "${'$'}f"
+            done
+            if [ "${'$'}found" -eq 0 ]; then echo '所选日志暂不可用'; fi
+            """.trimIndent()
+        )
+    }
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}watcher_pid/cmdline" 2>/dev/null; then
+            kill "${'" 2>/dev/null || true
+          fi
+        fi
+        '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down
+        echo 'WAN 接口监控与 Honk 服务已停止'
+        """.trimIndent()
+    )
+
+    /**
+     * While Core is running, read the database-backed active configuration through
+     * the authenticated archive export. Never silently show a stale config.dae.
+     * When Core is stopped, config.dae is the staged source for the next start.
+     */
+    fun readConfig(): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return root("if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi")
+        }
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/export?kind=archive")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2000
+                readTimeout = 10000
+                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                setRequestProperty("Cache-Control", "no-store")
+            }
+            val status = connection.responseCode
+            val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status in 200..299) RootResult(0, body)
+            else RootResult(1, "无法读取 Core 数据库中的活动配置（HTTP $status）：${body.take(300)}")
+        } catch (error: Exception) {
+            RootResult(1, "无法读取 Core 数据库中的活动配置：" + (error.message ?: error.javaClass.simpleName))
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun syncConfigFileFromDatabase(): RootResult {
+        val exported = readConfig()
+        if (!exported.ok) return exported
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val staged = File(context.cacheDir, "config.active.dae")
+        return try {
+            staged.writeText(exported.output)
+            root(
+                """
+                set -eu
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '已将 Core 数据库活动配置同步到 config.dae'
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "同步活动配置文件失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    /**
+     * The configuration import API is opt-in in Honk. Enable its loopback-only
+     * administrative endpoint so the app can import the saved -c tree into --store db.
+     */
+    /** A stable per-install bearer credential shared by the Core config and API client. */
+    private fun nativeApiSecret(): String {
+        val context = appContext ?: throw IllegalStateException("应用运行环境尚未初始化")
+        val preferences = context.getSharedPreferences("native_api_auth", Context.MODE_PRIVATE)
+        val existing = preferences.getString("secret", null)
+        if (!existing.isNullOrBlank()) return existing
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        val generated = bytes.joinToString("") { "%02x".format(it) }
+        check(preferences.edit().putString("secret", generated).commit()) {
+            "无法持久保存 Native API 认证密钥"
+        }
+        return generated
+    }
+
+    /**
+     * Enable the loopback administration API with a persistent bearer secret.
+     * Anonymous loopback access is deliberately removed: it is read-only in
+     * current Honk Core and cannot authorize config_write.
+     */
+    private fun ensureNativeApi(content: String): String {
+        val secret = nativeApiSecret()
+        val existingApi = Regex("(?m)^(\\s*)native_api\\s*\\{([^}]*)\\}")
+        val existing = existingApi.find(content)
+        if (existing != null) {
+            val indent = existing.groupValues[1] + "    "
+            var body = existing.groupValues[2]
+            body = Regex("(?m)^[\\t ]*allow_anonymous_loopback[\\t ]*:[^\\r\\n]*\\r?\\n?").replace(body, "")
+            val settings = linkedMapOf(
+                "enabled" to "true",
+                "listen" to "'127.0.0.1:9527'",
+                "secret" to "'$secret'",
+                "config_write" to "true"
+            )
+            settings.forEach { (key, value) ->
+                val line = Regex("(?m)^([\\t ]*$key[\\t ]*:[\\t ]*).*$")
+                body = if (line.containsMatchIn(body)) {
+                    line.replace(body) { match -> match.groupValues[1] + value }
+                } else {
+                    body.trimEnd() + "\n" + indent + key + ": " + value
+                }
+            }
+            return content.replaceRange(
+                existing.range,
+                existing.groupValues[1] + "native_api {" + body + "\n" + existing.groupValues[1] + "}"
+            )
+        }
+        val apiBlock = """
+            native_api {
+                enabled: true
+                listen: '127.0.0.1:9527'
+                secret: '$secret'
+                config_write: true
+            }
+        """.trimIndent()
+        val experimental = Regex("(?m)^(\\s*)experimental\\s*\\{([\\s\\S]*?)^\\1\\}")
+        val match = experimental.find(content)
+        if (match == null) {
+            return content.trimEnd() + "\n\nexperimental {\n" +
+                apiBlock.prependIndent("    ") + "\n}\n"
+        }
+        val indent = match.groupValues[1]
+        val body = match.groupValues[2]
+        val updated = body.trimEnd() + "\n" + apiBlock.prependIndent(indent + "    ") + "\n" + indent
+        return content.replaceRange(match.range, indent + "experimental {" + updated + "}")
+    }
+
+    private fun normalizeConfigContent(content: String): String? {
+        val dataDir = Regex("(?m)^([\\t ]*data_dir[\\t ]*:[\\t ]*).*$")
+        val match = dataDir.find(content) ?: return null
+        var normalized = content.replaceRange(match.range, match.groupValues[1] + "'$DATA_DIR'")
+
+        // Honk resolves external_ui as a filesystem path. Make relative dashboard
+        // paths deterministic under global.data_dir so download and ServeDir agree.
+        val externalUi = Regex("(?m)^([\\t ]*external_ui[\\t ]*:[\\t ]*)['\\\"]([^'\\\"]*)['\\\"]")
+        normalized = externalUi.replace(normalized) { item ->
+            val value = item.groupValues[2].trim()
+            if (value.isEmpty() || value.startsWith("/")) {
+                item.value
+            } else {
+                val segments = value.split('/')
+                if (segments.any { it == ".." || it == "." || it.isEmpty() }) {
+                    item.value
+                } else {
+                    item.groupValues[1] + "'$DATA_DIR/$value'"
+                }
+            }
+        }
+        normalized = ensureNativeApi(normalized)
+        return normalized
+    }
+
+    /**\n     * Imports the just-saved -c config tree into Honk's active SQLite revision.
+     * The endpoint is loopback-only and enabled by this app's native_api config.
+     */
+    private fun markConfigSyncComplete(): RootResult =
+        root("rm -f '$CONFIG_PENDING'")
+
+    private fun syncConfigDatabase(forceReplace: Boolean = false): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return RootResult(0, "配置已保存到文件；Core 当前未运行，已标记为下次启动时导入")
+        }
+        val pending = root("test -f '$CONFIG_PENDING'")
+        val shouldReplace = forceReplace || pending.ok
+        if (!shouldReplace) {
+            var check: HttpURLConnection? = null
+            try {
+                check = (URL("http://127.0.0.1:9527/api/v1/config")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 1500
+                    readTimeout = 4000
+                    setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                    setRequestProperty("Cache-Control", "no-store")
+                }
+                val status = check.responseCode
+                val body = (if (status in 200..299) check.inputStream else check.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    return RootResult(1, "无法确认 Core 配置数据库状态（HTTP $status），为防止覆盖 Doona 配置，已取消导入：${body.take(250)}")
+                }
+                val store = JSONObject(body).optJSONObject("x-honk")?.optJSONObject("store")
+                if (store != null && store.optString("kind") == "db" && store.optBoolean("recorded")) {
+                    return RootResult(0, "检测到数据库已有正式活动版本，保留 Doona/Core 配置，不从旧 config.dae 覆盖")
+                }
+            } catch (error: Exception) {
+                return RootResult(1, "无法确认 Core 配置数据库状态，为防止覆盖现有配置，已取消导入：" + (error.message ?: "unknown"))
+            } finally {
+                check?.disconnect()
+            }
+        }
+        var lastError = "Native API 暂不可用"
+        val idempotencyKey = "honk-android-config-${System.currentTimeMillis()}"
+        repeat(8) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/import")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 1500
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                    setRequestProperty("Idempotency-Key", idempotencyKey)
+                }
+                connection.outputStream.use { it.write("""{"replace":true}""".toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status == 202) {
+                    val operationId = try { JSONObject(body).optString("operation_id") } catch (_: Exception) { "" }
+                    if (operationId.isBlank()) {
+                        return RootResult(1, "Core 已接收配置导入，但未返回 operation_id：${body.take(300)}")
+                    }
+                    repeat(60) {
+                        var poll: HttpURLConnection? = null
+                        try {
+                            poll = (URL("http://127.0.0.1:9527/api/v1/operations/$operationId")
+                                .openConnection() as HttpURLConnection).apply {
+                                requestMethod = "GET"
+                                connectTimeout = 1500
+                                readTimeout = 3000
+                                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                            }
+                            val pollStatus = poll.responseCode
+                            val pollBody = (if (pollStatus in 200..299) poll.inputStream else poll.errorStream)
+                                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                            if (pollStatus !in 200..299) {
+                                lastError = "操作状态查询 HTTP $pollStatus: ${pollBody.take(250)}"
+                            } else {
+                                val result = JSONObject(pollBody)
+                                when (result.optString("status")) {
+                                    "succeeded" -> {
+                                        val cleared = markConfigSyncComplete()
+                                        return RootResult(cleared.code, "配置已导入并激活到 Core 数据库活动版本" + if (!cleared.ok) "\n清除待导入标记失败：${cleared.output}" else "")
+                                    }
+                                    "failed" -> {
+                                        val error = result.optJSONObject("error")
+                                        return RootResult(1, "Core 配置导入失败：${error?.optString("message") ?: pollBody.take(300)}")
+                                    }
+                                }
+                            }
+                        } catch (error: Exception) {
+                            lastError = error.message ?: error.javaClass.simpleName
+                        } finally {
+                            poll?.disconnect()
+                        }
+                        try { Thread.sleep(500) } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return RootResult(1, "等待 Core 配置导入完成时被中断")
+                        }
+                    }
+                    return RootResult(1, "Core 已接收配置导入，但等待激活超时：$lastError")
+                }
+                lastError = "HTTP $status: " + body.take(300)
+                if (status in 400..499) return RootResult(1, "配置文件已保存，但 Core 数据库同步被拒绝：$lastError")
+            } catch (error: Exception) {
+                lastError = error.message ?: error.javaClass.simpleName
+            } finally {
+                connection?.disconnect()
+            }
+            try { Thread.sleep(500) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return RootResult(1, "等待 Core 数据库同步时被中断")
+            }
+        }
+        return RootResult(1, "配置文件已保存，但 Core 数据库尚未同步：$lastError。下次从应用启动服务时会再次同步。")
+    }
+
+    fun validateConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalized = normalizeConfigContent(content)
+            ?: return RootResult(1, "配置校检失败：未找到 global.data_dir，请补充 data_dir 配置")
+        val staged = File(context.cacheDir, "honk-config-check.dae")
+        return try {
+            staged.writeText(normalized)
+            root(
+                """
+                set -eu
+                test -x '$CORE' || { echo 'honk-core 尚未安装'; exit 1; }
+                RUN_DIR='/data/adb/honk-only/run'
+                mkdir -p "${'$'}RUN_DIR"
+                chmod 0700 "${'$'}RUN_DIR"
+                test -d "${'$'}RUN_DIR" && test -w "${'$'}RUN_DIR" || { echo "校检临时目录不可写：${'$'}RUN_DIR"; exit 1; }
+                candidate=$(mktemp "${'$'}RUN_DIR/config-check.XXXXXX")
+                trap 'rm -f "${'$'}candidate"' EXIT
+                cp ${q(staged.absolutePath)} "${'$'}candidate"
+                chmod 0600 "${'$'}candidate"
+                set +e
+                HONK_RUN_DIR='/data/adb/honk-only/run' HONK_RECORD_ALWAYS=1 SSL_CERT_DIR='/apex/com.android.conscrypt/cacerts' '$CORE' -t -d '/data/adb/honk-only/honk' -f "${'$'}candidate"
+                code=${'$'}?
+                rm -f "${'$'}candidate"
+                exit "${'$'}code"
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    private fun isNativeApiWriteAuthFailure(message: String): Boolean {
+        val lower = message.lowercase()
+        return lower.contains("http 401") || lower.contains("http 403") ||
+            lower.contains("configuration administration requires") ||
+            lower.contains("config_write") ||
+            lower.contains("bearer secret") ||
+            lower.contains("anonymous loopback is read-only")
+    }
+
+    fun saveConfig(content: String): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val normalizedContent = normalizeConfigContent(content)
+            ?: return RootResult(1, "保存失败：未找到 global.data_dir")
+        val validation = validateConfig(normalizedContent)
+        if (!validation.ok) {
+            return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
+        }
+        val staged = File(context.filesDir, "config.dae")
+        return try {
+            staged.writeText(normalizedContent)
+            val saved = root(
+                """
+                set -eu
+                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                : > '$CONFIG_PENDING'
+                chmod 0600 '$CONFIG_PENDING'
+                echo '配置已保存，旧配置备份为 config.dae.bak；已登记数据库同步任务'
+                """.trimIndent()
+            )
+            if (!saved.ok) return saved
+            val normalized = normalizeDataDir()
+            if (!normalized.ok) return normalized
+            var synced = syncConfigDatabase(forceReplace = true)
+            var recoveryOutput = ""
+            // A running Core may have been started before this app installed its
+            // authenticated config_write credentials. Read-only export can still
+            // work in that state, while config/import is rejected (401/403).
+            // Restart once through boxctl so the persisted bearer secret and
+            // config_write=true are loaded, then retry via start()'s pending import.
+            if (!synced.ok && isNativeApiWriteAuthFailure(synced.output)) {
+                val recovered = restart()
+                if (recovered.ok) {
+                    synced = RootResult(0, "已补齐 Native API 配置写入授权，并在受控重启后将配置导入活动数据库")
+                    recoveryOutput = recovered.output
+                } else {
+                    recoveryOutput = "自动恢复配置写入授权失败；新配置仍保存在 config.dae，旧配置备份为 config.dae.bak。\n" + recovered.output
+                }
+            }
+            val syncOutput = if (synced.ok) {
+                synced.output
+            } else {
+                synced.output + "\n新配置文件已保存；Core 活动数据库尚未确认更新，未继续重启以避免反复中断网络。"
+            }
+            RootResult(
+                synced.code,
+                listOf("配置校检通过", saved.output, normalized.output, syncOutput, recoveryOutput)
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            )
+        } catch (error: Exception) {
+            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
+        }
+    }
+    fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
+        val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
+        return DatabaseBootstrap.readWifiSettings(context, HOME)
+    }
+
+    fun saveWifiSettings(settings: WifiServiceSettings): RootResult {
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
+        if (!saved.ok) return saved
+        val monitor = root("$BOXCTL --home $HOME monitor restart")
+        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\n"))
+    }
+
+    fun readLogs(source: String = "all"): RootResult {
+        val files = when (source) {
+            "core" -> listOf("$HOME/run/honk.log", "$HOME/honk/run/honk.log")
+            "service" -> listOf("$HOME/run/service.log", "$HOME/honk/run/service.log")
+            "monitor" -> listOf("$HOME/run/net.log")
+            "boot" -> listOf("$HOME/run/boot.log")
+            else -> listOf("$HOME/run/honk.log", "$HOME/run/service.log", "$HOME/run/net.log", "$HOME/run/boot.log", "$HOME/honk/run/honk.log", "$HOME/honk/run/service.log")
+        }
+        val paths = files.joinToString(" ") { q(it) }
+        return root(
+            """
+            found=0
+            for f in $paths; do
+              [ -f "${'$'}f" ] || continue
+              found=1
+              echo "===== ${'$'}f ====="
+              tail -n 300 "${'$'}f"
+            done
+            if [ "${'$'}found" -eq 0 ]; then echo '所选日志暂不可用'; fi
+            """.trimIndent()
+        )
+    }
+    private fun copyAsset(context: Context, assetName: String, target: File) {
+        val temporary = File(target.parentFile, target.name + ".new")
+        context.assets.open(assetName).use { input ->
+            temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    @Synchronized
+    private fun root(command: String): RootResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
+        } catch (error: Exception) {
+            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
+        }
+    }
+}
+}watcher_pid" 2>/dev/null || true
           fi
         fi
         '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down
