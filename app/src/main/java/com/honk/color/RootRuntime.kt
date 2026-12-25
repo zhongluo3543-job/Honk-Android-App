@@ -122,6 +122,8 @@ object RootRuntime {
         if (!database.ok) return database
         val bootService = installBootService()
         if (!bootService.ok) return bootService
+        val wanWatcher = installWanWatcher(context)
+        if (!wanWatcher.ok) return wanWatcher
         // Installing or opening the shell must never start, stop, or restart Core.
         return RootResult(
             0,
@@ -129,6 +131,7 @@ object RootRuntime {
                 dataDirMigration.output,
                 database.output,
                 bootService.output,
+                wanWatcher.output,
                 "应用初始化未启动 Honk Core，也未触发 Wi-Fi 自动规则"
             ).filter { it.isNotBlank() }.joinToString("\n")
         )
@@ -213,6 +216,68 @@ object RootRuntime {
         }
     }
 
+    private fun installWanWatcher(context: Context): RootResult {
+        val staged = File(context.filesDir, "wan-watch.sh")
+        return try {
+            copyAsset(context, "wan-watch.sh", staged)
+            root(
+                """
+                set -eu
+                mkdir -p '$BIN' '$HOME/run'
+                cp \${q(staged.absolutePath)} '$BIN/wan-watch.sh.new'
+                chmod 0755 '$BIN/wan-watch.sh.new'
+                mv -f '$BIN/wan-watch.sh.new' '$BIN/wan-watch.sh'
+                echo 'WAN 接口监听脚本已安装'
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "安装 WAN 接口监听脚本失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    private fun startWanWatcher(): RootResult = root(
+        """
+        set -eu
+        test -x '$BIN/wan-watch.sh' || { echo 'WAN 监听脚本未安装'; exit 1; }
+        mkdir -p '$HOME/run'
+        rm -f '$HOME/run/wan-watch.stop'
+        if [ -s '$HOME/run/wan-watch.pid' ]; then
+          old=$(cat '$HOME/run/wan-watch.pid' 2>/dev/null || true)
+          case "$old" in *[!0-9]*|'') old="";; esac
+          if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
+            echo "WAN 接口监听已运行（PID=$old）"
+            exit 0
+          fi
+          rm -f '$HOME/run/wan-watch.pid'
+        fi
+        nohup '$BIN/wan-watch.sh' </dev/null >/dev/null 2>&1 &
+        echo "WAN 接口监听已启动"
+        """.trimIndent()
+    )
+
+    private fun stopWanWatcher(): RootResult = root(
+        """
+        set -u
+        mkdir -p '$HOME/run'
+        : > '$HOME/run/wan-watch.stop'
+        if [ -s '$HOME/run/wan-watch.pid' ]; then
+          pid=$(cat '$HOME/run/wan-watch.pid' 2>/dev/null || true)
+          case "$pid" in *[!0-9]*|'') pid="";; esac
+          if [ -n "$pid" ]; then
+            kill "$pid" 2>/dev/null || true
+            n=0
+            while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 5 ]; do
+              sleep 1
+              n=$((n+1))
+            done
+            kill -9 "$pid" 2>/dev/null || true
+          fi
+        fi
+        rm -f '$HOME/run/wan-watch.pid' '$HOME/run/wan-watch.stop'
+        echo 'WAN 接口监听已停止'
+        """.trimIndent()
+    )
+
     fun start(): RootResult {
         val authConfig = persistNativeApiAuthConfig()
         if (!authConfig.ok) return authConfig
@@ -242,9 +307,13 @@ object RootRuntime {
             return RootResult(synced.code, listOf(started.output, synced.output).filter { it.isNotBlank() }.joinToString("\n"))
         }
         val mirrored = syncConfigFileFromDatabase()
+        if (!mirrored.ok) {
+            return RootResult(mirrored.code, listOf(started.output, synced.output, mirrored.output).filter { it.isNotBlank() }.joinToString("\n"))
+        }
+        val watcher = startWanWatcher()
         return RootResult(
-            mirrored.code,
-            listOf(started.output, synced.output, mirrored.output).filter { it.isNotBlank() }.joinToString("\n")
+            watcher.code,
+            listOf(started.output, synced.output, mirrored.output, watcher.output).filter { it.isNotBlank() }.joinToString("\n")
         )
     }
 
@@ -258,9 +327,14 @@ object RootRuntime {
         )
     }
 
-    fun stop(): RootResult = root(
-        "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG down"
-    )
+    fun stop(): RootResult {
+        val watcher = stopWanWatcher()
+        val service = root("$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG down")
+        return RootResult(
+            service.code,
+            listOf(watcher.output, service.output).filter { it.isNotBlank() }.joinToString("\n")
+        )
+    }
 
     /**
      * While Core is running, read the database-backed active configuration through
