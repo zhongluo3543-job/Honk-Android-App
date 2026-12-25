@@ -81,44 +81,23 @@ replace_wan() {
   export_file="$RUN/config.active.export"
   candidate="$RUN/config.wan.new"
   response="$RUN/api.response"
-  # This endpoint returns plain text; it does not accept kind=archive.
-  api_request GET "$API/x-honk/config/export" "" "$export_file" || return 1
+  # Archive export preserves both Native API and Clash listener secrets.
+  api_request GET "$API/x-honk/config/export?kind=archive" "" "$export_file" || return 1
   grep -q 'global[[:space:]]*{' "$export_file" || { echo "active config export is not a DAE config"; return 1; }
-  # Export intentionally omits listener secrets. Restore the app-managed bearer
-  # secret into the native_api block before importing the updated active tree.
-  secret=$(awk '
-    /^[[:space:]]*native_api[[:space:]]*\{/ { in_api=1; next }
-    in_api && /^[[:space:]]*secret[[:space:]]*:/ {
-      sub(/^[^:]*:[[:space:]]*/, "")
-      gsub(/^[\047"]|[\047"][[:space:]]*$/, "")
-      print
-      exit
-    }
-    in_api && /^[[:space:]]*\}/ { in_api=0 }
-  ' "$CONFIG")
-  [ -n "$secret" ] || { echo "cannot preserve Native API secret"; return 1; }
-  awk -v iface="$new_iface" -v secret="$secret" '
-    BEGIN { in_global=0; done=0; in_api=0; secret_done=0 }
+  # Archive export already restores both listener secrets from the database.
+  # Change only global.wan_interface; leave every other setting byte-for-byte intact.
+  awk -v iface="$new_iface" '
+    BEGIN { in_global=0; done=0 }
     /^[[:space:]]*global[[:space:]]*\{/ { in_global=1 }
     in_global && /^[[:space:]]*wan_interface[[:space:]]*:/ {
       indent=$0; sub(/wan_interface.*/, "", indent)
       print indent "wan_interface: " iface
       done=1; next
     }
-    /^[[:space:]]*native_api[[:space:]]*\{/ { in_api=1; print; next }
-    in_api && /^[[:space:]]*secret[[:space:]]*:/ {
-      indent=$0; sub(/secret.*/, "", indent)
-      print indent "secret: \"" secret "\""
-      secret_done=1; next
-    }
-    in_api && /^[[:space:]]*\}/ {
-      if (!secret_done) print "        secret: \"" secret "\""
-      in_api=0
-    }
     { print }
     in_global && /^[[:space:]]*}/ { in_global=0 }
-    END { if (!done || !secret_done && !in_api) exit 3 }
-  ' "$export_file" > "$candidate" || { echo "wan_interface missing or native_api block invalid"; return 1; }
+    END { if (!done) exit 3 }
+  ' "$export_file" > "$candidate" || { echo "global.wan_interface missing in archive export"; return 1; }
   cp "$CONFIG" "$CONFIG.wan.bak" 2>/dev/null || return 1
   cp "$candidate" "$CONFIG.new" && chmod 0600 "$CONFIG.new" && mv -f "$CONFIG.new" "$CONFIG" || return 1
   api_request POST "$API/x-honk/config/import" '{"replace":true}' "$response" || {
@@ -153,8 +132,8 @@ while [ ! -f "$STOP" ]; do
     candidate=$now
     count=1
   fi
-  # First observation plus three 10-second intervals = at least 30 seconds stable.
-  if [ -n "$candidate" ] && [ "$count" -ge 4 ]; then
+   # Require six 10-second observations to match upstream mobile-network debounce.
+  if [ -n "$candidate" ] && [ "$count" -ge 6 ]; then
     echo "route stable for 30s: $last -> $candidate"
     if replace_wan "$candidate"; then
       echo "active SQLite config updated; restarting Honk through boxctl"
