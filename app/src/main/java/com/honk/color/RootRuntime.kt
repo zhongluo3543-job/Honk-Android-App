@@ -359,7 +359,9 @@ object RootRuntime {
         val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
         val staged = File(context.cacheDir, "config.active.dae")
         return try {
-            staged.writeText(exported.output)
+            val normalized = normalizeConfigContent(exported.output)
+                ?: return RootResult(1, "活动配置导出中未找到 global.data_dir，拒绝覆盖本地配置")
+            staged.writeText(normalized)
             root(
                 """
                 set -eu
