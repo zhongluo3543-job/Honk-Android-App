@@ -16,7 +16,7 @@ exec >>"$LOG" 2>&1
 if [ -f "$PIDFILE" ]; then
   old=$(cat "$PIDFILE" 2>/dev/null)
   case "$old" in *[!0-9]*|'') old="";; esac
-  if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then echo "watcher already active pid=$old"; exit 0; fi
+  if [ -n "$old" ] && kill -0 "$old" 2>/dev/null && tr '\\000' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -q '/wan-watch.sh'; then echo "watcher already active pid=$old"; exit 0; fi
 fi
 printf '%s\n' "$$" > "$PIDFILE"
 trap 'rm -f "$PIDFILE"' EXIT HUP INT TERM
