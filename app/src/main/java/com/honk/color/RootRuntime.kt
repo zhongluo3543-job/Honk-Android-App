@@ -616,156 +616,18 @@ object RootRuntime {
                     recoveryOutput = "自动恢复配置写入授权失败；新配置仍保存在 config.dae，旧配置备份为 config.dae.bak。\n" + recovered.output
                 }
             }
-            // Importing activates the DB revision, but a running Core can still hold
-            // the previous in-memory configuration. Restart only after import succeeds.
+            // Importing activates the DB revision, but a running Core may still hold the previous in-memory config.
             if (synced.ok && wasRunning && !coreRestarted) {
                 val applied = restart()
                 if (!applied.ok) {
-                    synced = RootResult(applied.code, "配置已导入数据库，但 Core 重启应用失败：\n${'                    .filter { it.isNotBlank() }.joinToString("\n")
-            )
-        } catch (error: Exception) {
-            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
-        }
-    }
-    fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
-        val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
-        return DatabaseBootstrap.readWifiSettings(context, HOME)
-    }
-
-    fun saveWifiSettings(settings: WifiServiceSettings): RootResult {
-        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
-        val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
-        if (!saved.ok) return saved
-        val monitor = root("$BOXCTL --home $HOME monitor restart")
-        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\n"))
-    }
-
-    fun readLogs(source: String = "all"): RootResult {
-        val files = when (source) {
-            "core" -> listOf("$HOME/run/honk.log", "$HOME/honk/run/honk.log")
-            "service" -> listOf("$HOME/run/service.log", "$HOME/honk/run/service.log")
-            "monitor" -> listOf("$HOME/run/net.log")
-            "boot" -> listOf("$HOME/run/boot.log")
-            else -> listOf("$HOME/run/honk.log", "$HOME/run/service.log", "$HOME/run/net.log", "$HOME/run/boot.log", "$HOME/honk/run/honk.log", "$HOME/honk/run/service.log")
-        }
-        val paths = files.joinToString(" ") { q(it) }
-        return root(
-            """
-            found=0
-            for f in $paths; do
-              [ -f "${'$'}f" ] || continue
-              found=1
-              echo "===== ${'$'}f ====="
-              tail -n 300 "${'$'}f"
-            done
-            if [ "${'$'}found" -eq 0 ]; then echo '所选日志暂不可用'; fi
-            """.trimIndent()
-        )
-    }
-    private fun copyAsset(context: Context, assetName: String, target: File) {
-        val temporary = File(target.parentFile, target.name + ".new")
-        context.assets.open(assetName).use { input ->
-            temporary.outputStream().use { output -> input.copyTo(output) }
-        }
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = true)
-            temporary.delete()
-        }
-    }
-
-    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
-
-    @Synchronized
-    private fun root(command: String): RootResult {
-        return try {
-            val process = ProcessBuilder("su", "-c", command)
-                .redirectErrorStream(true)
-                .start()
-            val output = process.inputStream.bufferedReader().use { it.readText() }
-            val code = process.waitFor()
-            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
-        } catch (error: Exception) {
-            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
-        }
-    }
-}
-}{applied.output}")
+                    synced = RootResult(applied.code, "配置已导入数据库，但 Core 重启应用失败：\n" + applied.output)
                 } else {
                     coreRestarted = true
-                    recoveryOutput = listOf(recoveryOutput, applied.output)
-                        .filter { it.isNotBlank() }.joinToString("\n")
+                    recoveryOutput = listOf(recoveryOutput, applied.output).filter { it.isNotBlank() }.joinToString("\n")
                 }
             }
             val syncOutput = if (synced.ok) {
-                if (wasRunning && coreRestarted) "配置已导入数据库，并已重启 Core 应用新配置\n${'                    .filter { it.isNotBlank() }.joinToString("\n")
-            )
-        } catch (error: Exception) {
-            RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
-        }
-    }
-    fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
-        val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
-        return DatabaseBootstrap.readWifiSettings(context, HOME)
-    }
-
-    fun saveWifiSettings(settings: WifiServiceSettings): RootResult {
-        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
-        val saved = DatabaseBootstrap.saveWifiSettings(context, HOME, settings)
-        if (!saved.ok) return saved
-        val monitor = root("$BOXCTL --home $HOME monitor restart")
-        return RootResult(monitor.code, listOf(saved.output, monitor.output).filter { it.isNotBlank() }.joinToString("\n"))
-    }
-
-    fun readLogs(source: String = "all"): RootResult {
-        val files = when (source) {
-            "core" -> listOf("$HOME/run/honk.log", "$HOME/honk/run/honk.log")
-            "service" -> listOf("$HOME/run/service.log", "$HOME/honk/run/service.log")
-            "monitor" -> listOf("$HOME/run/net.log")
-            "boot" -> listOf("$HOME/run/boot.log")
-            else -> listOf("$HOME/run/honk.log", "$HOME/run/service.log", "$HOME/run/net.log", "$HOME/run/boot.log", "$HOME/honk/run/honk.log", "$HOME/honk/run/service.log")
-        }
-        val paths = files.joinToString(" ") { q(it) }
-        return root(
-            """
-            found=0
-            for f in $paths; do
-              [ -f "${'$'}f" ] || continue
-              found=1
-              echo "===== ${'$'}f ====="
-              tail -n 300 "${'$'}f"
-            done
-            if [ "${'$'}found" -eq 0 ]; then echo '所选日志暂不可用'; fi
-            """.trimIndent()
-        )
-    }
-    private fun copyAsset(context: Context, assetName: String, target: File) {
-        val temporary = File(target.parentFile, target.name + ".new")
-        context.assets.open(assetName).use { input ->
-            temporary.outputStream().use { output -> input.copyTo(output) }
-        }
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = true)
-            temporary.delete()
-        }
-    }
-
-    private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
-
-    @Synchronized
-    private fun root(command: String): RootResult {
-        return try {
-            val process = ProcessBuilder("su", "-c", command)
-                .redirectErrorStream(true)
-                .start()
-            val output = process.inputStream.bufferedReader().use { it.readText() }
-            val code = process.waitFor()
-            RootResult(code, output.ifBlank { if (code == 0) "执行成功" else "Root 命令失败" })
-        } catch (error: Exception) {
-            RootResult(1, "无法执行 Root 命令：" + (error.message ?: "unknown"))
-        }
-    }
-}
-}{synced.output}"
+                if (wasRunning && coreRestarted) "配置已导入数据库，并已重启 Core 应用新配置\n" + synced.output
                 else synced.output
             } else {
                 synced.output + "\n新配置文件已保存；Core 活动配置未确认应用成功。"
