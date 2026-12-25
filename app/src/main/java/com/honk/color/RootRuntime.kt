@@ -253,11 +253,7 @@ object RootRuntime {
         "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG down"
     )
 
-    /**
-     * While Core is running, read the database-backed active configuration through
-     * the authenticated archive export. Never silently show a stale config.dae.
-     * When Core is stopped, config.dae is the staged source for the next start.
-     */
+    /** The canonical file is the source of truth in Honk file-backed mode. */
     fun readConfig(): RootResult =
         root("if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi")
 
@@ -290,15 +286,6 @@ object RootRuntime {
         } catch (error: Exception) {
             RootResult(1, "配置校检失败：" + (error.message ?: "unknown"))
         }
-    }
-
-    private fun isNativeApiWriteAuthFailure(message: String): Boolean {
-        val lower = message.lowercase()
-        return lower.contains("http 401") || lower.contains("http 403") ||
-            lower.contains("configuration administration requires") ||
-            lower.contains("config_write") ||
-            lower.contains("bearer secret") ||
-            lower.contains("anonymous loopback is read-only")
     }
 
     fun saveConfig(content: String): RootResult {
