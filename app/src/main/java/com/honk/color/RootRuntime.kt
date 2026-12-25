@@ -563,7 +563,7 @@ object RootRuntime {
 
     private fun isNativeApiWriteAuthFailure(message: String): Boolean {
         val lower = message.lowercase()
-        return Regex("""HTTP\\s+(401|403)""").containsMatchIn(message) ||
+        return lower.contains("http 401") || lower.contains("http 403") ||
             lower.contains("configuration administration requires") ||
             lower.contains("config_write") ||
             lower.contains("bearer secret") ||
