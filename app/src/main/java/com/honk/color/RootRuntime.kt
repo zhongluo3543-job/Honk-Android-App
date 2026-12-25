@@ -561,6 +561,15 @@ object RootRuntime {
         }
     }
 
+    private fun isNativeApiWriteAuthFailure(message: String): Boolean {
+        val lower = message.lowercase()
+        return Regex("""HTTP\\s+(401|403)""").containsMatchIn(message) ||
+            lower.contains("configuration administration requires") ||
+            lower.contains("config_write") ||
+            lower.contains("bearer secret") ||
+            lower.contains("anonymous loopback is read-only")
+    }
+
     fun saveConfig(content: String): RootResult {
         val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
         val normalizedContent = normalizeConfigContent(content)
@@ -587,15 +596,30 @@ object RootRuntime {
             if (!saved.ok) return saved
             val normalized = normalizeDataDir()
             if (!normalized.ok) return normalized
-            val synced = syncConfigDatabase(forceReplace = true)
+            var synced = syncConfigDatabase(forceReplace = true)
+            var recoveryOutput = ""
+            // A running Core may have been started before this app installed its
+            // authenticated config_write credentials. Read-only export can still
+            // work in that state, while config/import is rejected (401/403).
+            // Restart once through boxctl so the persisted bearer secret and
+            // config_write=true are loaded, then retry via start()'s pending import.
+            if (!synced.ok && isNativeApiWriteAuthFailure(synced.output)) {
+                val recovered = restart()
+                if (recovered.ok) {
+                    synced = RootResult(0, "已补齐 Native API 配置写入授权，并在受控重启后将配置导入活动数据库")
+                    recoveryOutput = recovered.output
+                } else {
+                    recoveryOutput = "自动恢复配置写入授权失败；新配置仍保存在 config.dae，旧配置备份为 config.dae.bak。\\n" + recovered.output
+                }
+            }
             val syncOutput = if (synced.ok) {
                 synced.output
             } else {
-                synced.output + "\n新配置文件已保存；为避免中断当前网络，应用未自动重启 Core。请检查 Native API，必要时手动重启服务以应用配置。"
+                synced.output + "\n新配置文件已保存；Core 活动数据库尚未确认更新，未继续重启以避免反复中断网络。"
             }
             RootResult(
                 synced.code,
-                listOf("配置校检通过", saved.output, normalized.output, syncOutput)
+                listOf("配置校检通过", saved.output, normalized.output, syncOutput, recoveryOutput)
                     .filter { it.isNotBlank() }.joinToString("\n")
             )
         } catch (error: Exception) {
