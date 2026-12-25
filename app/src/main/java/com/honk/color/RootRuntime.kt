@@ -261,7 +261,9 @@ object RootRuntime {
             set -eu
             rm -f '$HOME/run/wan-watch.stop'
             ${if (controlEnabled) ": > '$HOME/run/wifi-control-enabled'" else "rm -f '$HOME/run/wifi-control-enabled'"}
-            if [ -x '$BIN/wan-watch.sh' ] && ! (ps -A 2>/dev/null | grep '[w]an-watch.sh' >/dev/null); then
+            watcher_pid=""
+            [ ! -f '$HOME/run/wan-watch.pid' ] || watcher_pid=$(cat '$HOME/run/wan-watch.pid' 2>/dev/null)
+            if [ -x '$BIN/wan-watch.sh' ] && { [ -z "$watcher_pid" ] || ! kill -0 "$watcher_pid" 2>/dev/null; }; then
               nohup /system/bin/sh '$BIN/wan-watch.sh' >> '$HOME/run/wan-watch.log' 2>&1 &
             fi
             echo 'WAN 接口监控已启动（10 秒检测，稳定 30 秒切换）'
