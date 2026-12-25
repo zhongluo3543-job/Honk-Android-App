@@ -47,48 +47,69 @@ api_request() {
   data=${3:-}
   output=$4
   secret=$(awk '
-    /^[[:space:]]*native_api[[:space:]]*\{/ { in_api=1; next }
+    /^[[:space:]]*native_api[[:space:]]*\\{/ { in_api=1; next }
     in_api && /^[[:space:]]*secret[[:space:]]*:/ {
       sub(/^[^:]*:[[:space:]]*/, "")
-      gsub(/^[\047"]|[\047"][[:space:]]*$/, "")
+      gsub(/^[\\047"]|[\\047"][[:space:]]*$/, "")
       print
       exit
     }
-    in_api && /^[[:space:]]*\}/ { in_api=0 }
+    in_api && /^[[:space:]]*\\}/ { in_api=0 }
   ' "$CONFIG")
   [ -n "$secret" ] || { echo "Native API secret missing in config.dae"; return 1; }
   if command -v curl >/dev/null 2>&1; then
     if [ "$method" = GET ]; then
-      curl -fsS --max-time 10 -H "Authorization: Bearer $secret" "$url" -o "$output"
+      code=$(curl -sS --max-time 15 -H "Authorization: Bearer $secret" "$url" -o "$output" -w '%{http_code}') || {
+        echo "Native API GET transport failure: $url"; return 1;
+      }
     else
-      curl -fsS --max-time 10 -X "$method" -H "Authorization: Bearer $secret" -H 'Content-Type: application/json' -H "Idempotency-Key: wan-interface-$(date +%s)-$$" -d "$data" "$url" -o "$output"
+      key="wan-interface-$$-$(date +%s)"
+      code=$(curl -sS --max-time 30 -X "$method" -H "Authorization: Bearer $secret" \
+        -H 'Content-Type: application/json' -H "Idempotency-Key: $key" \
+        -d "$data" "$url" -o "$output" -w '%{http_code}') || {
+        echo "Native API $method transport failure: $url"; return 1;
+      }
     fi
+    case "$code" in
+      2??) return 0 ;;
+      *) echo "Native API HTTP $code: $(cat "$output" 2>/dev/null)"; return 1 ;;
+    esac
   elif command -v wget >/dev/null 2>&1; then
     if [ "$method" = GET ]; then
-      wget -q -T 10 -O "$output" --header="Authorization: Bearer $secret" "$url"
+      wget -q -T 15 -O "$output" --header="Authorization: Bearer $secret" "$url" || {
+        echo "Native API GET failed: $(cat "$output" 2>/dev/null)"; return 1;
+      }
     else
-      wget -q -T 10 -O "$output" --header="Authorization: Bearer $secret" --header='Content-Type: application/json' --header="Idempotency-Key: wan-interface-$(date +%s)-$$" --post-data="$data" "$url"
+      key="wan-interface-$$-$(date +%s)"
+      wget -q -T 30 -O "$output" --header="Authorization: Bearer $secret" \
+        --header='Content-Type: application/json' --header="Idempotency-Key: $key" \
+        --post-data="$data" "$url" || {
+        echo "Native API $method failed: $(cat "$output" 2>/dev/null)"; return 1;
+      }
     fi
   else
     echo "curl/wget unavailable; refusing unsafe WAN change"
     return 1
   fi
 }
-
 replace_wan() {
   new_iface=$1
   case "$new_iface" in *[!A-Za-z0-9_.:-]*|'') echo "invalid interface name: $new_iface"; return 1;; esac
   export_file="$RUN/config.active.export"
   candidate="$RUN/config.wan.new"
   response="$RUN/api.response"
-  # Archive export preserves both Native API and Clash listener secrets.
+  verified="$RUN/config.verified.export"
+
+  # Export the accepted DB revision, including protected listener credentials.
   api_request GET "$API/x-honk/config/export?kind=archive" "" "$export_file" || return 1
-  grep -q 'global[[:space:]]*{' "$export_file" || { echo "active config export is not a DAE config"; return 1; }
-  # Archive export already restores both listener secrets from the database.
-  # Change only global.wan_interface; leave every other setting byte-for-byte intact.
+  grep -q 'global[[:space:]]*{' "$export_file" || {
+    echo "active config export is not a DAE config"; return 1;
+  }
+
+  # Change only global.wan_interface in the complete exported source.
   awk -v iface="$new_iface" '
     BEGIN { in_global=0; done=0 }
-    /^[[:space:]]*global[[:space:]]*\{/ { in_global=1 }
+    /^[[:space:]]*global[[:space:]]*\\{/ { in_global=1 }
     in_global && /^[[:space:]]*wan_interface[[:space:]]*:/ {
       indent=$0; sub(/wan_interface.*/, "", indent)
       print indent "wan_interface: " iface
@@ -97,26 +118,52 @@ replace_wan() {
     { print }
     in_global && /^[[:space:]]*}/ { in_global=0 }
     END { if (!done) exit 3 }
-  ' "$export_file" > "$candidate" || { echo "global.wan_interface missing in archive export"; return 1; }
-  cp "$CONFIG" "$CONFIG.wan.bak" 2>/dev/null || return 1
-  cp "$candidate" "$CONFIG.new" && chmod 0600 "$CONFIG.new" && mv -f "$CONFIG.new" "$CONFIG" || return 1
-  api_request POST "$API/x-honk/config/import" '{"replace":true}' "$response" || {
-    cp "$CONFIG.wan.bak" "$CONFIG"; return 1;
+  ' "$export_file" > "$candidate" || {
+    echo "global.wan_interface missing in active config"; return 1;
   }
-  op=$(sed -n 's/.*"operation_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$response")
-  [ -n "$op" ] || { cp "$CONFIG.wan.bak" "$CONFIG"; echo "import did not return operation_id"; return 1; }
-  n=0
-  while [ "$n" -lt 60 ]; do
-    api_request GET "$API/operations/$op" "" "$response" || { n=$((n+1)); sleep 1; continue; }
-    grep -q '"status"[[:space:]]*:[[:space:]]*"succeeded"' "$response" && return 0
-    grep -q '"status"[[:space:]]*:[[:space:]]*"failed"' "$response" && break
-    n=$((n+1)); sleep 1
-  done
-  cp "$CONFIG.wan.bak" "$CONFIG"
-  echo "config import failed or timed out"
-  return 1
-}
 
+  cp "$CONFIG" "$CONFIG.wan.bak" || return 1
+  cp "$candidate" "$CONFIG.new" && chmod 0600 "$CONFIG.new" &&
+    mv -f "$CONFIG.new" "$CONFIG" || {
+      cp "$CONFIG.wan.bak" "$CONFIG"
+      return 1
+    }
+
+  # /config/import is synchronous: success returns {closed, skipped}, NOT
+  # operation_id. The import itself queues and waits for the config reload.
+  if ! api_request POST "$API/x-honk/config/import" '{"replace":true}' "$response"; then
+    cp "$CONFIG.wan.bak" "$CONFIG"
+    return 1
+  fi
+
+  grep -q '"closed"' "$response" && grep -q '"skipped"' "$response" || {
+    echo "Unexpected config/import response: $(cat "$response")"
+    cp "$CONFIG.wan.bak" "$CONFIG"
+    return 1
+  }
+
+  # Confirm the DB-backed accepted configuration, not just the HTTP response.
+  api_request GET "$API/x-honk/config/export?kind=archive" "" "$verified" || {
+    echo "Import returned success but active config verification failed; leaving candidate in place"
+    return 1
+  }
+  actual=$(awk '
+    /^[[:space:]]*global[[:space:]]*\\{/ { in_global=1; next }
+    in_global && /^[[:space:]]*wan_interface[[:space:]]*:/ {
+      sub(/^[^:]*:[[:space:]]*/, "")
+      gsub(/[\\047"[:space:]]/, "")
+      print
+      exit
+    }
+    in_global && /^[[:space:]]*}/ { in_global=0 }
+  ' "$verified")
+  if [ "$actual" != "$new_iface" ]; then
+    echo "WAN verification mismatch: requested=$new_iface active=$actual"
+    return 1
+  fi
+  echo "WAN interface persisted and verified in SQLite: $actual"
+  return 0
+}
 last=$(grep -E '^[[:space:]]*wan_interface[[:space:]]*:' "$CONFIG" | head -n 1 | sed -E "s/^[^:]*:[[:space:]]*['\"]?([^'\"]*).*/\1/")
 echo "initial configured WAN=$last"
 candidate=""
@@ -136,22 +183,9 @@ while [ ! -f "$STOP" ]; do
   if [ -n "$candidate" ] && [ "$count" -ge 6 ]; then
     echo "route stable across six checks: $last -> $candidate"
     if replace_wan "$candidate"; then
-      echo "active SQLite config updated; restarting Honk through boxctl"
-      "$BOXCTL" --home "$HOME_DIR" --core honk --bin-path "$CORE" --config "$CONFIG" down || {
-        echo "boxctl down failed; refusing automatic restart"; exit 1;
-      }
-      if [ -f "$RUN/wifi-control-enabled" ]; then
-        "$BOXCTL" --home "$HOME_DIR" --core honk --bin-path "$CORE" --config "$CONFIG" up ebpf &&
-          "$BOXCTL" --home "$HOME_DIR" --core honk --bin-path "$CORE" --config "$CONFIG" monitor
-      else
-        "$BOXCTL" --home "$HOME_DIR" --core honk --bin-path "$CORE" --config "$CONFIG" boot
-      fi
-      rc=$?
-      if [ "$rc" -eq 0 ]; then
-        last=$candidate
-      else
-        echo "Honk restart failed after WAN update (exit=$rc)"
-      fi
+      # Native API import already reloads and activates the DB revision.
+      # Do not stop/start boxctl here: that can reset routing and Wi-Fi control.
+      last=$candidate
     else
       echo "WAN update failed; keeping current active config"
     fi
