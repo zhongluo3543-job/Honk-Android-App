@@ -442,7 +442,7 @@ object RootRuntime {
                     return RootResult(1, "无法确认 Core 配置数据库状态（HTTP $status），为防止覆盖 Doona 配置，已取消导入：${body.take(250)}")
                 }
                 val store = JSONObject(body).optJSONObject("x-honk")?.optJSONObject("store")
-                if (store?.optString("kind") == "db" && store.optBoolean("recorded")) {
+                if (store != null && store.optString("kind") == "db" && store.optBoolean("recorded")) {
                     return RootResult(0, "检测到数据库已有正式活动版本，保留 Doona/Core 配置，不从旧 config.dae 覆盖")
                 }
             } catch (error: Exception) {
