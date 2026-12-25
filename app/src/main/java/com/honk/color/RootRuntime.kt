@@ -25,6 +25,7 @@ object RootRuntime {
     private const val BOXCTL = BIN + "/boxctl"
     private const val DATA_DIR = HOME + "/honk/data"
     private const val BOOT_SERVICE = "/data/adb/service.d/90-honk-only.sh"
+    private const val RUN = HOME + "/run"
 
     @Volatile private var appContext: Context? = null
 
@@ -120,6 +121,8 @@ object RootRuntime {
         if (!dataDirMigration.ok) return dataDirMigration
         val database = DatabaseBootstrap.ensure(context, HOME, BIN)
         if (!database.ok) return database
+        val watcherInstall = installWanWatcher(context)
+        if (!watcherInstall.ok) return watcherInstall
         val bootService = installBootService()
         if (!bootService.ok) return bootService
         // Installing or opening the shell must never start, stop, or restart Core.
@@ -128,6 +131,7 @@ object RootRuntime {
             listOf(
                 dataDirMigration.output,
                 database.output,
+                watcherInstall.output,
                 bootService.output,
                 "应用初始化未启动 Honk Core，也未触发 Wi-Fi 自动规则"
             ).filter { it.isNotBlank() }.joinToString("\n")
@@ -160,6 +164,8 @@ object RootRuntime {
         sleep 2
         mkdir -p /data/adb/honk-only/run
         /data/adb/honk-only/bin/boxctl --home /data/adb/honk-only --core honk --bin-path /data/adb/honk-only/bin/honk --config /data/adb/honk-only/config.dae boot >> /data/adb/honk-only/run/boot.log 2>&1
+        rm -f /data/adb/honk-only/run/wan-watch.stop
+        nohup sh /data/adb/honk-only/run/wan-watch.sh >/dev/null 2>&1 &
         HONK_BOOT_EOF
         chmod 0755 '$BOOT_SERVICE.new'
         mv -f '$BOOT_SERVICE.new' '$BOOT_SERVICE'
@@ -242,9 +248,13 @@ object RootRuntime {
             return RootResult(synced.code, listOf(started.output, synced.output).filter { it.isNotBlank() }.joinToString("\n"))
         }
         val mirrored = syncConfigFileFromDatabase()
+        if (!mirrored.ok) {
+            return RootResult(mirrored.code, listOf(started.output, synced.output, mirrored.output).filter { it.isNotBlank() }.joinToString("\n"))
+        }
+        val watcher = startWanWatcher()
         return RootResult(
-            mirrored.code,
-            listOf(started.output, synced.output, mirrored.output).filter { it.isNotBlank() }.joinToString("\n")
+            watcher.code,
+            listOf(started.output, synced.output, mirrored.output, watcher.output).filter { it.isNotBlank() }.joinToString("\n")
         )
     }
 
@@ -258,9 +268,16 @@ object RootRuntime {
         )
     }
 
-    fun stop(): RootResult = root(
-        "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG down"
-    )
+    fun stop(): RootResult {
+        val watcher = stopWanWatcher()
+        val core = root(
+            "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG down"
+        )
+        return RootResult(
+            core.code,
+            listOf(watcher.output, core.output).filter { it.isNotBlank() }.joinToString("\n")
+        )
+    }
 
     /**
      * While Core is running, read the database-backed active configuration through
@@ -661,6 +678,72 @@ object RootRuntime {
             """.trimIndent()
         )
     }
+
+    private fun installWanWatcher(context: Context): RootResult {
+        val staged = File(context.cacheDir, "wan-watch.sh")
+        return try {
+            copyAsset(context, "wan-watch.sh", staged)
+            root(
+                """
+                set -eu
+                mkdir -p '$RUN'
+                cp ${q(staged.absolutePath)} '$RUN/wan-watch.sh.new'
+                chmod 0700 '$RUN/wan-watch.sh.new'
+                mv -f '$RUN/wan-watch.sh.new' '$RUN/wan-watch.sh'
+                echo 'WAN 动态识别脚本已安装'
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "安装 WAN 动态识别脚本失败：" + (error.message ?: "unknown"))
+        }
+    }
+
+    private fun startWanWatcher(): RootResult = root(
+        """
+        set -eu
+        test -s '$RUN/wan-watch.sh' || { echo 'WAN 动态识别脚本未安装'; exit 1; }
+        mkdir -p '$RUN'
+        rm -f '$RUN/wan-watch.stop'
+        if [ -s '$RUN/wan-watch.pid' ]; then
+            old=$(cat '$RUN/wan-watch.pid' 2>/dev/null || true)
+            case "${'$'}old" in *[!0-9]*|'') old="" ;; esac
+            if [ -n "${'$'}old" ] && kill -0 "${'$'}old" 2>/dev/null; then
+                echo "WAN 动态识别已在运行（PID ${'$'}old）"
+                exit 0
+            fi
+        fi
+        nohup sh '$RUN/wan-watch.sh' >/dev/null 2>&1 &
+        i=0
+        while [ "${'$'}i" -lt 5 ] && [ ! -s '$RUN/wan-watch.pid' ]; do
+            sleep 1
+            i=$((i+1))
+        done
+        [ -s '$RUN/wan-watch.pid' ] || { echo 'WAN watcher 启动失败，请查看 wan-watch.log'; exit 1; }
+        echo 'WAN 接口动态识别已启动'
+        """.trimIndent()
+    )
+
+    private fun stopWanWatcher(): RootResult = root(
+        """
+        set -eu
+        mkdir -p '$RUN'
+        touch '$RUN/wan-watch.stop'
+        if [ -s '$RUN/wan-watch.pid' ]; then
+            pid=$(cat '$RUN/wan-watch.pid' 2>/dev/null || true)
+            case "${'$'}pid" in *[!0-9]*|'') pid="" ;; esac
+            if [ -n "${'$'}pid" ] && kill -0 "${'$'}pid" 2>/dev/null; then
+                kill -TERM "${'$'}pid" 2>/dev/null || true
+                i=0
+                while [ "${'$'}i" -lt 5 ] && kill -0 "${'$'}pid" 2>/dev/null; do
+                    sleep 1
+                    i=$((i+1))
+                done
+            fi
+        fi
+        echo 'WAN 动态识别已停止'
+        """.trimIndent()
+    )
+
     private fun copyAsset(context: Context, assetName: String, target: File) {
         val temporary = File(target.parentFile, target.name + ".new")
         context.assets.open(assetName).use { input ->
