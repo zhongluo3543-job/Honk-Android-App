@@ -260,6 +260,7 @@ object RootRuntime {
             """
             set -eu
             rm -f '$HOME/run/wan-watch.stop'
+            ${if [ "$controlEnabled" = "true" ]; then : > '$HOME/run/wifi-control-enabled'; else rm -f '$HOME/run/wifi-control-enabled'; fi}
             if [ -x '$BIN/wan-watch.sh' ] && ! (ps -A 2>/dev/null | grep '[w]an-watch.sh' >/dev/null); then
               nohup /system/bin/sh '$BIN/wan-watch.sh' >> '$HOME/run/wan-watch.log' 2>&1 &
             fi
