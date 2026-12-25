@@ -261,9 +261,7 @@ object RootRuntime {
             set -eu
             rm -f '$HOME/run/wan-watch.stop'
             ${if (controlEnabled) ": > '$HOME/run/wifi-control-enabled'" else "rm -f '$HOME/run/wifi-control-enabled'"}
-            watcher_pid=""
-            [ ! -f '$HOME/run/wan-watch.pid' ] || watcher_pid=$(cat '$HOME/run/wan-watch.pid' 2>/dev/null)
-            if [ -x '$BIN/wan-watch.sh' ] && { [ -z "$watcher_pid" ] || ! kill -0 "$watcher_pid" 2>/dev/null; }; then
+            if [ -x '$BIN/wan-watch.sh' ]; then
               nohup /system/bin/sh '$BIN/wan-watch.sh' >> '$HOME/run/wan-watch.log' 2>&1 &
             fi
             echo 'WAN 接口监控已启动（10 秒检测，稳定 30 秒切换）'
@@ -293,7 +291,9 @@ object RootRuntime {
         if [ -f '$HOME/run/wan-watch.pid' ]; then
           watcher_pid=$(cat '$HOME/run/wan-watch.pid' 2>/dev/null)
           case "$watcher_pid" in *[!0-9]*|'') watcher_pid="";; esac
-          [ -z "$watcher_pid" ] || kill "$watcher_pid" 2>/dev/null || true
+          if [ -n "$watcher_pid" ] && kill -0 "$watcher_pid" 2>/dev/null && tr '\\000' ' ' < "/proc/$watcher_pid/cmdline" 2>/dev/null | grep -q '/wan-watch.sh'; then
+            kill "$watcher_pid" 2>/dev/null || true
+          fi
         fi
         '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down
         echo 'WAN 接口监控与 Honk 服务已停止'
