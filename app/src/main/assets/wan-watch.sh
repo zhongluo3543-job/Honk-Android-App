@@ -132,9 +132,9 @@ while [ ! -f "$STOP" ]; do
     candidate=$now
     count=1
   fi
-   # Require six 10-second observations to match upstream mobile-network debounce.
+  # Require six 10-second observations to match upstream mobile-network debounce.
   if [ -n "$candidate" ] && [ "$count" -ge 6 ]; then
-    echo "route stable for 30s: $last -> $candidate"
+    echo "route stable across six checks: $last -> $candidate"
     if replace_wan "$candidate"; then
       echo "active SQLite config updated; restarting Honk through boxctl"
       "$BOXCTL" --home "$HOME_DIR" --core honk --bin-path "$CORE" --config "$CONFIG" down || {
