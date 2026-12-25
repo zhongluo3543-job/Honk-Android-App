@@ -427,7 +427,7 @@ object RootRuntime {
         if (!shouldReplace) {
             var check: HttpURLConnection? = null
             try {
-                check = (URL("http://127.0.0.1:9527/api/v1/x-honk/config")
+                check = (URL("http://127.0.0.1:9527/api/v1/config")
                     .openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 1500
