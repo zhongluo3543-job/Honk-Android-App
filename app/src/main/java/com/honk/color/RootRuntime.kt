@@ -120,7 +120,7 @@ object RootRuntime {
         if (!dataDirMigration.ok) return dataDirMigration
         val database = DatabaseBootstrap.ensure(context, HOME, BIN)
         if (!database.ok) return database
-        val bootService = installBootService()
+        val bootService = installBootService(context)
         if (!bootService.ok) return bootService
         // Installing or opening the shell must never start, stop, or restart Core.
         return RootResult(
@@ -150,22 +150,35 @@ object RootRuntime {
         )
     }
 
-    private fun installBootService(): RootResult = root(
-        """
-        set -eu
-        mkdir -p /data/adb/service.d
-        cat > '$BOOT_SERVICE.new' <<'HONK_BOOT_EOF'
-        #!/system/bin/sh
-        until getprop sys.boot_completed | grep -qx '1'; do sleep 2; done
-        sleep 2
-        mkdir -p /data/adb/honk-only/run
-        /data/adb/honk-only/bin/boxctl --home /data/adb/honk-only --core honk --bin-path /data/adb/honk-only/bin/honk --config /data/adb/honk-only/config.dae boot >> /data/adb/honk-only/run/boot.log 2>&1
-        HONK_BOOT_EOF
-        chmod 0755 '$BOOT_SERVICE.new'
-        mv -f '$BOOT_SERVICE.new' '$BOOT_SERVICE'
-        echo '已安装开机自动服务控制入口'
-        """.trimIndent()
-    )
+    private fun installBootService(context: Context): RootResult {
+        val stagedWatcher = File(context.filesDir, "wan-watch.sh")
+        return try {
+            copyAsset(context, "wan-watch.sh", stagedWatcher)
+            root(
+                """
+                set -eu
+                mkdir -p '$HOME/run' /data/adb/service.d
+                cp ${q(stagedWatcher.absolutePath)} '$BIN/wan-watch.sh.new'
+                chmod 0755 '$BIN/wan-watch.sh.new'
+                mv -f '$BIN/wan-watch.sh.new' '$BIN/wan-watch.sh'
+                cat > '$BOOT_SERVICE.new' <<'HONK_BOOT_EOF'
+                #!/system/bin/sh
+                until getprop sys.boot_completed | grep -qx '1'; do sleep 2; done
+                sleep 2
+                mkdir -p /data/adb/honk-only/run
+                rm -f /data/adb/honk-only/run/wan-watch.stop
+                /data/adb/honk-only/bin/boxctl --home /data/adb/honk-only --core honk --bin-path /data/adb/honk-only/bin/honk --config /data/adb/honk-only/config.dae boot >> /data/adb/honk-only/run/boot.log 2>&1
+                nohup /system/bin/sh /data/adb/honk-only/bin/wan-watch.sh >> /data/adb/honk-only/run/wan-watch.log 2>&1 &
+                HONK_BOOT_EOF
+                chmod 0755 '$BOOT_SERVICE.new'
+                mv -f '$BOOT_SERVICE.new' '$BOOT_SERVICE'
+                echo '已安装开机服务与 WAN 接口监控'
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "安装 WAN 监控失败：" + (error.message ?: "unknown"))
+        }
+    }
 
     fun status(): RootResult {
         val result = root(
@@ -242,9 +255,20 @@ object RootRuntime {
             return RootResult(synced.code, listOf(started.output, synced.output).filter { it.isNotBlank() }.joinToString("\n"))
         }
         val mirrored = syncConfigFileFromDatabase()
+        if (!mirrored.ok) return mirrored
+        val watcher = root(
+            """
+            set -eu
+            rm -f '$HOME/run/wan-watch.stop'
+            if [ -x '$BIN/wan-watch.sh' ] && ! (ps -A 2>/dev/null | grep '[w]an-watch.sh' >/dev/null); then
+              nohup /system/bin/sh '$BIN/wan-watch.sh' >> '$HOME/run/wan-watch.log' 2>&1 &
+            fi
+            echo 'WAN 接口监控已启动（10 秒检测，稳定 30 秒切换）'
+            """.trimIndent()
+        )
         return RootResult(
-            mirrored.code,
-            listOf(started.output, synced.output, mirrored.output).filter { it.isNotBlank() }.joinToString("\n")
+            watcher.code,
+            listOf(started.output, synced.output, mirrored.output, watcher.output).filter { it.isNotBlank() }.joinToString("\n")
         )
     }
 
@@ -259,7 +283,14 @@ object RootRuntime {
     }
 
     fun stop(): RootResult = root(
-        "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG down"
+        """
+        set -eu
+        mkdir -p '$HOME/run'
+        : > '$HOME/run/wan-watch.stop'
+        pkill -f '[w]an-watch.sh' 2>/dev/null || true
+        '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down
+        echo 'WAN 接口监控与 Honk 服务已停止'
+        """.trimIndent()
     )
 
     /**
