@@ -291,7 +291,7 @@ object RootRuntime {
         if [ -f '$HOME/run/wan-watch.pid' ]; then
           watcher_pid=$(cat '$HOME/run/wan-watch.pid' 2>/dev/null)
           case "$watcher_pid" in *[!0-9]*|'') watcher_pid="";; esac
-          if [ -n "$watcher_pid" ] && kill -0 "$watcher_pid" 2>/dev/null && tr '\\000' ' ' < "/proc/$watcher_pid/cmdline" 2>/dev/null | grep -q '/wan-watch.sh'; then
+          if [ -n "$watcher_pid" ] && kill -0 "$watcher_pid" 2>/dev/null && grep -q 'wan-watch.sh' "/proc/$watcher_pid/cmdline" 2>/dev/null; then
             kill "$watcher_pid" 2>/dev/null || true
           fi
         fi
