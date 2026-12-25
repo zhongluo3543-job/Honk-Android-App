@@ -19,6 +19,9 @@ iface_from_route() {
   out=$(ip -4 route get 223.5.5.5 2>/dev/null)
   dev=$(printf '%s\n' "$out" | sed -n 's/.*[[:space:]]dev[[:space:]]\([^[:space:]]*\).*/\1/p' | head -n 1)
   if [ -n "$dev" ]; then printf '%s\n' "$dev"; return; fi
+  out=$(ip -4 route get 8.8.8.8 2>/dev/null)
+  dev=$(printf '%s\\n' "$out" | sed -n 's/.*[[:space:]]dev[[:space:]]\\([^[:space:]]*\\).*/\\1/p' | head -n 1)
+  if [ -n "$dev" ]; then printf '%s\\n' "$dev"; return; fi
   out=$(ip -6 route get 2001:4860:4860::8888 2>/dev/null)
   printf '%s\n' "$out" | sed -n 's/.*[[:space:]]dev[[:space:]]\([^[:space:]]*\).*/\1/p' | head -n 1
 }
