@@ -19,6 +19,7 @@ object RootRuntime {
     private const val HOME = "/data/adb/honk-only"
     private const val BIN = HOME + "/bin"
     private const val CONFIG = HOME + "/config.dae"
+    private const val CONFIG_PENDING = HOME + "/config.pending-import"
     private const val CORE = BIN + "/honk-core"
     private const val CORE_ENTRY = BIN + "/honk"
     private const val BOXCTL = BIN + "/boxctl"
@@ -237,18 +238,82 @@ object RootRuntime {
         )
         if (!started.ok) return started
         val synced = syncConfigDatabase()
+        if (!synced.ok) {
+            return RootResult(synced.code, listOf(started.output, synced.output).filter { it.isNotBlank() }.joinToString("\n"))
+        }
+        val mirrored = syncConfigFileFromDatabase()
         return RootResult(
-            synced.code,
-            listOf(started.output, synced.output).filter { it.isNotBlank() }.joinToString("\n")
+            mirrored.code,
+            listOf(started.output, synced.output, mirrored.output).filter { it.isNotBlank() }.joinToString("\n")
         )
     }
+
+    fun restart(): RootResult {
+        val stopped = stop()
+        if (!stopped.ok) return RootResult(stopped.code, "重启失败：停止现有服务失败\n${stopped.output}")
+        val started = start()
+        return RootResult(
+            started.code,
+            listOf("已停止现有服务", started.output).filter { it.isNotBlank() }.joinToString("\n")
+        )
+    }
+
     fun stop(): RootResult = root(
         "$BOXCTL --home $HOME --core honk --bin-path $CORE_ENTRY --config $CONFIG down"
     )
 
-    fun readConfig(): RootResult = root(
-        "if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi"
-    )
+    /**
+     * While Core is running, read the database-backed active configuration through
+     * the authenticated archive export. Never silently show a stale config.dae.
+     * When Core is stopped, config.dae is the staged source for the next start.
+     */
+    fun readConfig(): RootResult {
+        val running = root("pidof honk >/dev/null 2>&1")
+        if (!running.ok) {
+            return root("if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi")
+        }
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("http://127.0.0.1:9527/api/v1/x-honk/config/export?kind=archive")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2000
+                readTimeout = 10000
+                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                setRequestProperty("Cache-Control", "no-store")
+            }
+            val status = connection.responseCode
+            val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status in 200..299) RootResult(0, body)
+            else RootResult(1, "无法读取 Core 数据库中的活动配置（HTTP $status）：${body.take(300)}")
+        } catch (error: Exception) {
+            RootResult(1, "无法读取 Core 数据库中的活动配置：" + (error.message ?: error.javaClass.simpleName))
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun syncConfigFileFromDatabase(): RootResult {
+        val exported = readConfig()
+        if (!exported.ok) return exported
+        val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
+        val staged = File(context.cacheDir, "config.active.dae")
+        return try {
+            staged.writeText(exported.output)
+            root(
+                """
+                set -eu
+                cp ${q(staged.absolutePath)} '$CONFIG.new'
+                chmod 0600 '$CONFIG.new'
+                mv -f '$CONFIG.new' '$CONFIG'
+                echo '已将 Core 数据库活动配置同步到 config.dae'
+                """.trimIndent()
+            )
+        } catch (error: Exception) {
+            RootResult(1, "同步活动配置文件失败：" + (error.message ?: "unknown"))
+        }
+    }
 
     /**
      * The configuration import API is opt-in in Honk. Enable its loopback-only
@@ -349,10 +414,42 @@ object RootRuntime {
     /**\n     * Imports the just-saved -c config tree into Honk's active SQLite revision.
      * The endpoint is loopback-only and enabled by this app's native_api config.
      */
-    private fun syncConfigDatabase(): RootResult {
+    private fun markConfigSyncComplete(): RootResult =
+        root("rm -f '$CONFIG_PENDING'")
+
+    private fun syncConfigDatabase(forceReplace: Boolean = false): RootResult {
         val running = root("pidof honk >/dev/null 2>&1")
         if (!running.ok) {
-            return RootResult(0, "配置已保存到文件；Core 当前未运行，将在下次从应用启动服务时同步数据库")
+            return RootResult(0, "配置已保存到文件；Core 当前未运行，已标记为下次启动时导入")
+        }
+        val pending = root("test -f '$CONFIG_PENDING'")
+        val shouldReplace = forceReplace || pending.ok
+        if (!shouldReplace) {
+            var check: HttpURLConnection? = null
+            try {
+                check = (URL("http://127.0.0.1:9527/api/v1/x-honk/config")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 1500
+                    readTimeout = 4000
+                    setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                    setRequestProperty("Cache-Control", "no-store")
+                }
+                val status = check.responseCode
+                val body = (if (status in 200..299) check.inputStream else check.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    return RootResult(1, "无法确认 Core 配置数据库状态（HTTP $status），为防止覆盖 Doona 配置，已取消导入：${body.take(250)}")
+                }
+                val store = JSONObject(body).optJSONObject("x-honk")?.optJSONObject("store")
+                if (store?.optString("kind") == "db" && store.optBoolean("recorded")) {
+                    return RootResult(0, "检测到数据库已有正式活动版本，保留 Doona/Core 配置，不从旧 config.dae 覆盖")
+                }
+            } catch (error: Exception) {
+                return RootResult(1, "无法确认 Core 配置数据库状态，为防止覆盖现有配置，已取消导入：" + (error.message ?: "unknown"))
+            } finally {
+                check?.disconnect()
+            }
         }
         var lastError = "Native API 暂不可用"
         val idempotencyKey = "honk-android-config-${System.currentTimeMillis()}"
@@ -396,7 +493,10 @@ object RootRuntime {
                             } else {
                                 val result = JSONObject(pollBody)
                                 when (result.optString("status")) {
-                                    "succeeded" -> return RootResult(0, "配置已导入并激活到 Core 数据库活动版本")
+                                    "succeeded" -> {
+                                        val cleared = markConfigSyncComplete()
+                                        return RootResult(cleared.code, "配置已导入并激活到 Core 数据库活动版本" + if (!cleared.ok) "\n清除待导入标记失败：${cleared.output}" else "")
+                                    }
                                     "failed" -> {
                                         val error = result.optJSONObject("error")
                                         return RootResult(1, "Core 配置导入失败：${error?.optString("message") ?: pollBody.take(300)}")
@@ -479,13 +579,15 @@ object RootRuntime {
                 cp ${q(staged.absolutePath)} '$CONFIG.new'
                 chmod 0600 '$CONFIG.new'
                 mv -f '$CONFIG.new' '$CONFIG'
-                echo '配置已保存，旧配置备份为 config.dae.bak'
+                : > '$CONFIG_PENDING'
+                chmod 0600 '$CONFIG_PENDING'
+                echo '配置已保存，旧配置备份为 config.dae.bak；已登记数据库同步任务'
                 """.trimIndent()
             )
             if (!saved.ok) return saved
             val normalized = normalizeDataDir()
             if (!normalized.ok) return normalized
-            val synced = syncConfigDatabase()
+            val synced = syncConfigDatabase(forceReplace = true)
             val syncOutput = if (synced.ok) {
                 synced.output
             } else {
