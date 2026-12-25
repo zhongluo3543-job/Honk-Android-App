@@ -288,7 +288,11 @@ object RootRuntime {
         set -eu
         mkdir -p '$HOME/run'
         : > '$HOME/run/wan-watch.stop'
-        pkill -f '[w]an-watch.sh' 2>/dev/null || true
+        if [ -f '$HOME/run/wan-watch.pid' ]; then
+          watcher_pid=$(cat '$HOME/run/wan-watch.pid' 2>/dev/null)
+          case "$watcher_pid" in *[!0-9]*|'') watcher_pid="";; esac
+          [ -z "$watcher_pid" ] || kill "$watcher_pid" 2>/dev/null || true
+        fi
         '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' down
         echo 'WAN 接口监控与 Honk 服务已停止'
         """.trimIndent()
