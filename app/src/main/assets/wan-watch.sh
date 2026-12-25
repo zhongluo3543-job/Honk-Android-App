@@ -116,7 +116,7 @@ replace_wan() {
       in_api=0
     }
     { print }
-    in_global && /^}/ { in_global=0 }
+    in_global && /^[[:space:]]*}/ { in_global=0 }
     END { if (!done || !secret_done && !in_api) exit 3 }
   ' "$export_file" > "$candidate" || { echo "wan_interface missing or native_api block invalid"; return 1; }
   cp "$CONFIG" "$CONFIG.wan.bak" 2>/dev/null || return 1
