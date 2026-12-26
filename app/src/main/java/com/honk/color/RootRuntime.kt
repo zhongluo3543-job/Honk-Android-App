@@ -257,6 +257,98 @@ object RootRuntime {
     fun readConfig(): RootResult =
         root("if [ -f '$CONFIG' ]; then cat '$CONFIG'; else echo '配置文件不存在'; exit 1; fi")
 
+    /** A stable per-install bearer credential shared by the Core config and API client. */
+    private fun nativeApiSecret(): String {
+        val context = appContext ?: throw IllegalStateException("应用运行环境尚未初始化")
+        val preferences = context.getSharedPreferences("native_api_auth", Context.MODE_PRIVATE)
+        val existing = preferences.getString("secret", null)
+        if (!existing.isNullOrBlank()) return existing
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        val generated = bytes.joinToString("") { "%02x".format(it) }
+        check(preferences.edit().putString("secret", generated).commit()) {
+            "无法持久保存 Native API 认证密钥"
+        }
+        return generated
+    }
+
+    /**
+     * Enable the loopback administration API with a persistent bearer secret.
+     * Anonymous loopback access is deliberately removed: it is read-only in
+     * current Honk Core and cannot authorize config_write.
+     */
+    private fun ensureNativeApi(content: String): String {
+        val secret = nativeApiSecret()
+        val existingApi = Regex("(?m)^(\\s*)native_api\\s*\\{([^}]*)\\}")
+        val existing = existingApi.find(content)
+        if (existing != null) {
+            val indent = existing.groupValues[1] + "    "
+            var body = existing.groupValues[2]
+            body = Regex("(?m)^[\\t ]*allow_anonymous_loopback[\\t ]*:[^\\r\\n]*\\r?\\n?").replace(body, "")
+            val settings = linkedMapOf(
+                "enabled" to "true",
+                "listen" to "'127.0.0.1:9527'",
+                "secret" to "'$secret'",
+                "config_write" to "true"
+            )
+            settings.forEach { (key, value) ->
+                val line = Regex("(?m)^([\\t ]*$key[\\t ]*:[\\t ]*).*$")
+                body = if (line.containsMatchIn(body)) {
+                    line.replace(body) { match -> match.groupValues[1] + value }
+                } else {
+                    body.trimEnd() + "\n" + indent + key + ": " + value
+                }
+            }
+            return content.replaceRange(
+                existing.range,
+                existing.groupValues[1] + "native_api {" + body + "\n" + existing.groupValues[1] + "}"
+            )
+        }
+        val apiBlock = """
+            native_api {
+                enabled: true
+                listen: '127.0.0.1:9527'
+                secret: '$secret'
+                config_write: true
+            }
+        """.trimIndent()
+        val experimental = Regex("(?m)^(\\s*)experimental\\s*\\{([\\s\\S]*?)^\\1\\}")
+        val match = experimental.find(content)
+        if (match == null) {
+            return content.trimEnd() + "\n\nexperimental {\n" +
+                apiBlock.prependIndent("    ") + "\n}\n"
+        }
+        val indent = match.groupValues[1]
+        val body = match.groupValues[2]
+        val updated = body.trimEnd() + "\n" + apiBlock.prependIndent(indent + "    ") + "\n" + indent
+        return content.replaceRange(match.range, indent + "experimental {" + updated + "}")
+    }
+
+    private fun normalizeConfigContent(content: String): String? {
+        val dataDir = Regex("(?m)^([\\t ]*data_dir[\\t ]*:[\\t ]*).*$")
+        val match = dataDir.find(content) ?: return null
+        var normalized = content.replaceRange(match.range, match.groupValues[1] + "'$DATA_DIR'")
+
+        // Honk resolves external_ui as a filesystem path. Make relative dashboard
+        // paths deterministic under global.data_dir so download and ServeDir agree.
+        val externalUi = Regex("(?m)^([\\t ]*external_ui[\\t ]*:[\\t ]*)['\\\"]([^'\\\"]*)['\\\"]")
+        normalized = externalUi.replace(normalized) { item ->
+            val value = item.groupValues[2].trim()
+            if (value.isEmpty() || value.startsWith("/")) {
+                item.value
+            } else {
+                val segments = value.split('/')
+                if (segments.any { it == ".." || it == "." || it.isEmpty() }) {
+                    item.value
+                } else {
+                    item.groupValues[1] + "'$DATA_DIR/$value'"
+                }
+            }
+        }
+        normalized = ensureNativeApi(normalized)
+        return normalized
+    }
+
     fun validateConfig(content: String): RootResult {
         val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
         val normalized = normalizeConfigContent(content)
