@@ -296,33 +296,113 @@ object RootRuntime {
         if (!validation.ok) {
             return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
         }
+
         val wasRunning = root("pidof honk >/dev/null 2>&1").ok
         val staged = File(context.filesDir, "config.dae")
+        val rollbackPath = "$CONFIG.rollback"
         return try {
             staged.writeText(normalizedContent)
-            val saved = root(
+
+            // Keep both a user-visible backup and a transaction snapshot. The
+            // latter survives start()'s Native API normalization and is used
+            // only if the candidate cannot be started.
+            val prepared = root(
                 """
                 set -eu
-                if [ -f '$CONFIG' ]; then cp -p '$CONFIG' '$CONFIG.bak'; fi
+                test -s '$CONFIG' || { echo '当前 config.dae 不存在'; exit 1; }
+                cp -p '$CONFIG' '$CONFIG.bak'
+                cp -p '$CONFIG' '$rollbackPath'
                 cp ${q(staged.absolutePath)} '$CONFIG.new'
                 chmod 0600 '$CONFIG.new'
-                mv -f '$CONFIG.new' '$CONFIG'
-                echo '配置已保存，旧配置备份为 config.dae.bak'
+                echo '新配置已校检并暂存'
                 """.trimIndent()
             )
-            if (!saved.ok) return saved
-            val normalized = normalizeDataDir()
-            if (!normalized.ok) return normalized
+            if (!prepared.ok) return prepared
+
             if (wasRunning) {
-                val applied = restart()
-                if (!applied.ok) {
-                    return RootResult(applied.code, "配置已保存，但重启应用失败：\n" + applied.output)
+                val stopped = stop()
+                if (!stopped.ok) {
+                    root("rm -f '$CONFIG.new' '$rollbackPath'")
+                    return RootResult(stopped.code, "停止现有 Core 失败，配置未替换：\n" + stopped.output)
                 }
-                RootResult(0, listOf("配置校检通过", saved.output, normalized.output, applied.output)
-                    .filter { it.isNotBlank() }.joinToString("\n"))
+            }
+
+            val installed = root(
+                """
+                set -eu
+                mv -f '$CONFIG.new' '$CONFIG'
+                chmod 0600 '$CONFIG'
+                """.trimIndent()
+            )
+            if (!installed.ok) {
+                root("rm -f '$CONFIG.new'")
+                if (wasRunning) start()
+                root("rm -f '$rollbackPath'")
+                return installed
+            }
+
+            val normalized = normalizeDataDir()
+            if (!normalized.ok) {
+                val restored = root(
+                    """
+                    set -eu
+                    cp -p '$rollbackPath' '$CONFIG.restore.new'
+                    chmod 0600 '$CONFIG.restore.new'
+                    mv -f '$CONFIG.restore.new' '$CONFIG'
+                    rm -f '$rollbackPath'
+                    """.trimIndent()
+                )
+                val restarted = if (wasRunning && restored.ok) start() else RootResult(0, "")
+                return RootResult(
+                    1,
+                    "新配置处理失败，" + if (restored.ok && (!wasRunning || restarted.ok)) {
+                        "已恢复旧配置" + if (wasRunning) "并重新启动 Core" else ""
+                    } else {
+                        "旧配置恢复或重新启动失败，请检查运行日志"
+                    } + "\n" + normalized.output + "\n" + restored.output + "\n" + restarted.output
+                )
+            }
+
+            if (wasRunning) {
+                val applied = start()
+                if (!applied.ok) {
+                    // A failed candidate must never leave the service stopped
+                    // with an unverified config. Restore the previous file and
+                    // make one attempt to bring the previous runtime back.
+                    stop()
+                    val restored = root(
+                        """
+                        set -eu
+                        cp -p '$rollbackPath' '$CONFIG.restore.new'
+                        chmod 0600 '$CONFIG.restore.new'
+                        mv -f '$CONFIG.restore.new' '$CONFIG'
+                        rm -f '$rollbackPath'
+                        """.trimIndent()
+                    )
+                    val restarted = if (restored.ok) start() else RootResult(1, "旧配置恢复失败")
+                    return RootResult(
+                        1,
+                        if (restored.ok && restarted.ok) {
+                            "新配置启动失败，已恢复旧配置并重新启动 Core。\n" + applied.output
+                        } else {
+                            "新配置启动失败，旧配置恢复或重新启动失败，请检查运行日志。\n" +
+                                applied.output + "\n" + restored.output + "\n" + restarted.output
+                        }
+                    )
+                }
+                root("rm -f '$rollbackPath'")
+                RootResult(
+                    0,
+                    listOf("配置校检通过", "配置已保存并应用", normalized.output, applied.output)
+                        .filter { it.isNotBlank() }.joinToString("\n")
+                )
             } else {
-                RootResult(0, listOf("配置校检通过", saved.output, normalized.output,
-                    "Core 当前未运行；下次启动将直接读取 config.dae").joinToString("\n"))
+                root("rm -f '$rollbackPath'")
+                RootResult(
+                    0,
+                    listOf("配置校检通过", "配置已保存；Core 当前未运行，下次启动将直接读取 config.dae", normalized.output)
+                        .filter { it.isNotBlank() }.joinToString("\n")
+                )
             }
         } catch (error: Exception) {
             RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
