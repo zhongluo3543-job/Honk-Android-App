@@ -474,21 +474,20 @@ private fun HonkApp() {
                             try {
                                 val result = withContext(Dispatchers.IO) { HonkServiceController.saveConfig(config) }
                                 message = result.output
-                                val fileSaved = result.output.contains("配置文件已保存") || result.output.contains("配置已保存")
                                 if (result.ok) {
-                                    configDirty = false
-                                    trafficConfig = config
+                                    val actual = withContext(Dispatchers.IO) { HonkServiceController.readConfig() }
+                                    if (actual.ok) {
+                                        config = actual.output
+                                        trafficConfig = actual.output
+                                        configDirty = false
+                                    }
                                     validation = if (result.output.contains("Core 当前未运行")) {
                                         "校检通过 · 配置已保存；Core 未运行"
-                                    } else "校检通过 · 已保存"
-                                } else if (fileSaved) {
-                                    configDirty = false
-                                    trafficConfig = config
-                                    validation = "配置文件已保存；Core 数据库同步失败"
+                                    } else "校检通过 · 已保存并应用"
                                 } else {
                                     validation = if (result.output.contains("校检失败")) {
                                         "校检失败，未保存：" + result.output.lineSequence().firstOrNull().orEmpty().take(120)
-                                    } else "保存失败：" + result.output.lineSequence().firstOrNull().orEmpty().take(120)
+                                    } else "保存或应用失败：" + result.output.lineSequence().firstOrNull().orEmpty().take(120)
                                 }
                             } finally {
                                 busy = false
