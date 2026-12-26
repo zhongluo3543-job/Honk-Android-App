@@ -455,10 +455,6 @@ object RootRuntime {
                 connection.readTimeout = 5000
                 connection.setRequestProperty("Authorization", "Bearer $secret")
                 connection.setRequestProperty("Accept", "application/json")
-                if (method == "POST") {
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Length", "0")
-                }
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
