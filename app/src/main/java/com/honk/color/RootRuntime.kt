@@ -370,6 +370,13 @@ object RootRuntime {
                     // with an unverified config. Restore the previous file and
                     // make one attempt to bring the previous runtime back.
                     stop()
+                    if (root("pidof honk >/dev/null 2>&1").ok) {
+                        return RootResult(
+                            1,
+                            "新配置启动失败，且 Core 未能确认停止；为避免覆盖正在运行的配置，保留当前文件。请检查运行日志。\n" +
+                                applied.output
+                        )
+                    }
                     val restored = root(
                         """
                         set -eu
