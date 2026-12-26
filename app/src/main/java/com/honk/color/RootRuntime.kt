@@ -389,7 +389,9 @@ object RootRuntime {
             return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
         }
 
-        val wasRunning = root("pidof honk >/dev/null 2>&1").ok
+        val previousProcess = root("pidof honk")
+        val previousPids = if (previousProcess.ok) previousProcess.output.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.toSet() else emptySet()
+        val wasRunning = previousPids.isNotEmpty()
         val staged = File(context.filesDir, "config.dae")
         val rollbackPath = "$CONFIG.rollback"
         return try {
@@ -456,7 +458,13 @@ object RootRuntime {
             }
 
             if (wasRunning) {
-                val applied = start()
+                val started = start()
+                val verification = if (started.ok) verifyAppliedProcess(previousPids) else RootResult(1, "Core 启动命令失败")
+                val applied = if (!started.ok) started else if (!verification.ok) {
+                    RootResult(1, "Core 启动命令返回成功，但未能确认新配置对应的进程已启动：\n" + verification.output)
+                } else {
+                    RootResult(0, listOf(started.output, verification.output).filter { it.isNotBlank() }.joinToString("\n"))
+                }
                 if (!applied.ok) {
                     // A failed candidate must never leave the service stopped
                     // with an unverified config. Restore the previous file and
@@ -507,6 +515,32 @@ object RootRuntime {
             RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
         }
     }
+    /** Verify that boxctl launched a fresh Honk process with the canonical config path. */
+    private fun verifyAppliedProcess(previousPids: Set<String>): RootResult {
+        val oldPids = previousPids.joinToString(" ")
+        val command = """
+            set -eu
+            i=0
+            while [ "$i" -lt 50 ]; do
+              pid="$(pidof honk 2>/dev/null || true)"
+              if [ -n "$pid" ]; then
+                set -- $pid
+                [ "$#" -eq 1 ] || { echo "检测到多个 Honk 进程：$pid"; exit 1; }
+                current="$1"
+                grep -aF -- "$CONFIG" "/proc/$current/cmdline" >/dev/null || { echo "新进程未使用预期配置路径"; exit 1; }
+                case " $oldPids " in *" $current "*) echo "Hon​​k PID 未变化：$current"; exit 1 ;; esac
+                echo "已确认新 Honk 进程：PID=$current，配置路径=$CONFIG"
+                exit 0
+              fi
+              i=$((i + 1))
+              sleep 0.1
+            done
+            echo "启动后未检测到 Honk 进程"
+            exit 1
+        """.trimIndent()
+        return root(command)
+    }
+
     fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
         val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
         return DatabaseBootstrap.readWifiSettings(context, HOME)
