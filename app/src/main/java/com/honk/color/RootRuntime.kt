@@ -406,30 +406,38 @@ object RootRuntime {
             if (!prepared.ok) return prepared
 
             if (wasRunning) {
-                val applied = reloadNativeApi()
-                if (!applied.ok) {
+                // A reload API activation does not restart startup-only components.
+                // Use the same boxctl stop/start lifecycle as an explicit service restart
+                // so every configuration option, including restart-required settings,
+                // is applied by a fresh Core process.
+                val restarted = restart()
+                if (!restarted.ok) {
                     val restoreScript = "set -eu\n" +
                         "cp -p '$rollbackPath' '$CONFIG.restore.new'\n" +
                         "chmod 0600 '$CONFIG.restore.new'\n" +
                         "mv -f '$CONFIG.restore.new' '$CONFIG'\n" +
                         "rm -f '$rollbackPath'\n"
                     val restored = root(restoreScript)
-                    val rollback = if (restored.ok) reloadNativeApi() else RootResult(1, "旧配置文件恢复失败")
+                    val recovered = if (restored.ok) restart() else RootResult(1, "旧配置文件恢复失败")
                     return RootResult(
                         1,
-                        if (restored.ok && rollback.ok) {
-                            "Core 拒绝加载新配置，已恢复旧配置并重新加载。\n" + applied.output
+                        if (restored.ok && recovered.ok) {
+                            "新配置重启应用失败，已恢复旧配置并重新启动原服务。\n" + restarted.output
                         } else {
-                            "新配置加载失败，且旧配置回滚未能确认成功，请检查 Core 日志。\n" +
-                                applied.output + "\n" + restored.output + "\n" + rollback.output
+                            "新配置重启失败，旧配置恢复或服务恢复也未能确认成功，请检查服务日志。\n" +
+                                restarted.output + "\n" + restored.output + "\n" + recovered.output
                         }
                     )
                 }
                 root("rm -f '$rollbackPath'")
                 RootResult(
                     0,
-                    listOf("配置校检通过", "已将编辑器中的配置写入 $CONFIG", "Honk Core 已重新读取并成功激活新配置", applied.output)
-                        .filter { it.isNotBlank() }.joinToString("\n")
+                    listOf(
+                        "配置校检通过",
+                        "已将编辑器中的配置写入 $CONFIG",
+                        "Honk Core 已停止旧进程并使用新配置重新启动",
+                        restarted.output
+                    ).filter { it.isNotBlank() }.joinToString("\n")
                 )
             } else {
                 root("rm -f '$rollbackPath'")
@@ -437,61 +445,6 @@ object RootRuntime {
             }
         } catch (error: Exception) {
             RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
-        }
-    }
-
-    /** Reload the file-backed configuration in the currently running Honk Core. */
-    private fun reloadNativeApi(): RootResult {
-        val secret = try {
-            nativeApiSecret()
-        } catch (error: Exception) {
-            return RootResult(1, "读取 Native API 认证密钥失败：" + (error.message ?: "unknown"))
-        }
-        fun request(path: String, method: String): Pair<Int, String> {
-            val connection = URL("http://127.0.0.1:9527$path").openConnection() as HttpURLConnection
-            try {
-                connection.requestMethod = method
-                connection.connectTimeout = 3000
-                connection.readTimeout = 5000
-                connection.setRequestProperty("Authorization", "Bearer $secret")
-                connection.setRequestProperty("Accept", "application/json")
-                val code = connection.responseCode
-                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                return code to body
-            } finally {
-                connection.disconnect()
-            }
-        }
-
-        return try {
-            val (acceptedCode, acceptedBody) = request("/api/v1/operations/reload", "POST")
-            if (acceptedCode != 202) {
-                val detail = runCatching { JSONObject(acceptedBody).optString("message") }.getOrNull()
-                    .orEmpty().ifBlank { acceptedBody.take(500) }
-                return RootResult(1, "Native API reload 请求失败（HTTP " + acceptedCode + "）：" + detail)
-            }
-            val operationId = JSONObject(acceptedBody).optString("operation_id")
-            if (operationId.isBlank()) return RootResult(1, "Core 未返回 reload operation_id：" + acceptedBody)
-
-            repeat(60) {
-                val (code, body) = request("/api/v1/operations/" + operationId, "GET")
-                if (code != 200) return RootResult(1, "查询 Core reload 状态失败（HTTP " + code + "）：" + body.take(500))
-                val operation = JSONObject(body)
-                when (operation.optString("status")) {
-                    "succeeded" -> return RootResult(0, "reload 操作已成功：" + operationId)
-                    "failed" -> {
-                        val error = operation.optJSONObject("error")
-                        val message = error?.optString("message").orEmpty()
-                        val details = error?.optJSONObject("details")?.toString().orEmpty()
-                        return RootResult(1, "Core 加载配置失败：" + message + " " + details.take(800))
-                    }
-                }
-                Thread.sleep(500)
-            }
-            RootResult(1, "等待 Core reload 超时，未报告应用成功")
-        } catch (error: Exception) {
-            RootResult(1, "调用 Honk Core reload 失败：" + (error.message ?: "unknown"))
         }
     }
 
