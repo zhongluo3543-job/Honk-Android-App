@@ -2,10 +2,7 @@ package com.honk.color
 
 import android.content.Context
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.SecureRandom
-import org.json.JSONObject
 
 data class RootResult(val code: Int, val output: String) {
     val ok: Boolean get() = code == 0
@@ -388,7 +385,10 @@ object RootRuntime {
         if (!validation.ok) return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
 
         val previousProcess = root("pidof honk")
-        val wasRunning = previousProcess.ok && previousProcess.output.trim().isNotBlank()
+        val previousPids = if (previousProcess.ok) {
+            previousProcess.output.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.toSet()
+        } else emptySet()
+        val wasRunning = previousPids.isNotEmpty()
         val staged = File(context.filesDir, "config.dae")
         val rollbackPath = "$CONFIG.rollback"
         return try {
@@ -411,7 +411,9 @@ object RootRuntime {
                 // so every configuration option, including restart-required settings,
                 // is applied by a fresh Core process.
                 val restarted = restart()
-                if (!restarted.ok) {
+                val processCheck = if (restarted.ok) verifyAppliedProcess(previousPids)
+                    else RootResult(1, "服务重启命令未成功，未检查新进程")
+                if (!restarted.ok || !processCheck.ok) {
                     val restoreScript = "set -eu\n" +
                         "cp -p '$rollbackPath' '$CONFIG.restore.new'\n" +
                         "chmod 0600 '$CONFIG.restore.new'\n" +
@@ -436,6 +438,7 @@ object RootRuntime {
                         "配置校检通过",
                         "已将编辑器中的配置写入 $CONFIG",
                         "Honk Core 已停止旧进程并使用新配置重新启动",
+                        processCheck.output,
                         restarted.output
                     ).filter { it.isNotBlank() }.joinToString("\n")
                 )
