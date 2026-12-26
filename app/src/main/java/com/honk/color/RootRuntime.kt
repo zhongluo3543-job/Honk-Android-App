@@ -231,7 +231,7 @@ object RootRuntime {
         // config.dae at startup, so import it only after the native API is live.
         val pending = root("test -f '$CONFIG_IMPORT_PENDING'")
         if (!pending.ok) return started
-        val storeKind = nativeApiStoreKind()
+        val storeKind = awaitNativeApiStoreKind()
         if (storeKind == "file") {
             root("rm -f '$CONFIG_IMPORT_PENDING'")
             return started
@@ -247,7 +247,7 @@ object RootRuntime {
         if (!imported.ok) {
             return RootResult(1, "Core 已启动，但待导入配置未能应用；待导入标记已保留。\n${imported.output}")
         }
-        val revision = databaseActiveRevision()
+        val revision = awaitDatabaseActiveRevision()
             ?: return RootResult(1, "配置导入已完成，但无法读取活动 revision；待导入标记已保留。")
         val restarted = restartCore()
         if (!restarted.ok) {
@@ -374,12 +374,30 @@ object RootRuntime {
         }.getOrNull()?.takeIf { it == "db" || it == "file" }
     }
 
+    private fun awaitNativeApiStoreKind(): String? {
+        repeat(60) {
+            val kind = nativeApiStoreKind()
+            if (kind != null) return kind
+            Thread.sleep(500)
+        }
+        return null
+    }
+
     private fun databaseActiveRevision(): String? {
         val response = nativeApiRequest("GET", "/api/v1/x-honk/config/revisions")
         if (response.code != 200) return null
         return runCatching {
             JSONObject(response.body).opt("active")?.toString()
         }.getOrNull()?.takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    private fun awaitDatabaseActiveRevision(): String? {
+        repeat(60) {
+            val revision = databaseActiveRevision()
+            if (revision != null) return revision
+            Thread.sleep(500)
+        }
+        return null
     }
 
     private fun nativeApiFailure(response: NativeApiReply): String {
@@ -395,7 +413,7 @@ object RootRuntime {
     }
 
     private fun importDatabaseConfig(): RootResult {
-        if (nativeApiStoreKind() != "db") {
+        if (awaitNativeApiStoreKind() != "db") {
             return RootResult(1, "Core Native API 未确认处于 DB 配置模式，拒绝将文件写入误报为数据库更新")
         }
         val before = databaseActiveRevision()
@@ -425,7 +443,7 @@ object RootRuntime {
                 ?: return RootResult(1, "配置导入操作返回了无效状态")
             when (state.optString("status")) {
                 "succeeded" -> {
-                    val after = databaseActiveRevision()
+                    val after = awaitDatabaseActiveRevision()
                         ?: return RootResult(1, "导入操作报告成功，但无法读取新的数据库活动 revision")
                     if (after == before) {
                         return RootResult(1, "导入操作报告成功，但活动 revision 未变化（仍为 $before），拒绝报告配置已应用")
@@ -447,7 +465,7 @@ object RootRuntime {
     }
 
     private fun verifyDatabaseRevision(expected: String): RootResult {
-        val actual = databaseActiveRevision()
+        val actual = awaitDatabaseActiveRevision()
             ?: return RootResult(1, "无法读取 Core 数据库活动 revision")
         return if (actual == expected) {
             RootResult(0, "已核验 Core 当前活动数据库 revision：$actual")
@@ -618,7 +636,7 @@ object RootRuntime {
                             imported.output
                     )
                 }
-                val activeRevision = databaseActiveRevision()
+                val activeRevision = awaitDatabaseActiveRevision()
                     ?: return RootResult(1, "配置导入已完成，但无法读取活动 revision；待导入标记已保留。")
                 val restarted = restartCore()
                 if (!restarted.ok) {
