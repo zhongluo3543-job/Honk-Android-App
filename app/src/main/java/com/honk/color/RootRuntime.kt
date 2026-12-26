@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URL
 import java.security.SecureRandom
 import java.util.UUID
@@ -336,7 +337,7 @@ object RootRuntime {
     ): NativeApiReply {
         var connection: HttpURLConnection? = null
         return try {
-            connection = (URL("http://127.0.0.1:9527$path").openConnection() as HttpURLConnection).apply {
+            val conn = (URL("http://127.0.0.1:9527$path").openConnection(Proxy.NO_PROXY) as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = 5000
                 readTimeout = 10000
@@ -349,13 +350,14 @@ object RootRuntime {
                     setRequestProperty("Content-Type", "application/json")
                 }
             }
+            connection = conn
             if (body != null) {
-                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val responseBody = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            NativeApiReply(code, responseBody, connection.getHeaderField("Location"))
+            NativeApiReply(code, responseBody, conn.getHeaderField("Location"))
         } catch (error: Exception) {
             NativeApiReply(0, error.message ?: "Native API 连接失败", null)
         } finally {
