@@ -1,8 +1,12 @@
 package com.honk.color
 
 import android.content.Context
+import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.SecureRandom
+import java.util.UUID
 
 data class RootResult(val code: Int, val output: String) {
     val ok: Boolean get() = code == 0
@@ -21,8 +25,15 @@ object RootRuntime {
     private const val BOXCTL = BIN + "/boxctl"
     private const val DATA_DIR = HOME + "/honk/data"
     private const val BOOT_SERVICE = "/data/adb/service.d/90-honk-only.sh"
+    private const val CONFIG_IMPORT_PENDING = "$HOME/run/config-import-pending"
 
     @Volatile private var appContext: Context? = null
+
+    private data class NativeApiReply(
+        val code: Int,
+        val body: String,
+        val location: String?
+    )
 
     fun attach(context: Context) {
         appContext = context.applicationContext
@@ -212,6 +223,46 @@ object RootRuntime {
     fun start(): RootResult {
         val authConfig = persistNativeApiAuthConfig()
         if (!authConfig.ok) return authConfig
+        val started = startCore()
+        if (!started.ok) return started
+
+        // A save made while Core was stopped leaves this marker. DB mode ignores
+        // config.dae at startup, so import it only after the native API is live.
+        val pending = root("test -f '$CONFIG_IMPORT_PENDING'")
+        if (!pending.ok) return started
+        val storeKind = nativeApiStoreKind()
+        if (storeKind == "file") {
+            root("rm -f '$CONFIG_IMPORT_PENDING'")
+            return started
+        }
+        if (storeKind != "db") {
+            return RootResult(
+                1,
+                "Core 已启动，但无法确认配置数据库状态；保留待导入标记，避免误报配置已应用。\n${started.output}"
+            )
+        }
+
+        val imported = importDatabaseConfig()
+        if (!imported.ok) {
+            return RootResult(1, "Core 已启动，但待导入配置未能应用；待导入标记已保留。\n${imported.output}")
+        }
+        val revision = databaseActiveRevision()
+            ?: return RootResult(1, "配置导入已完成，但无法读取活动 revision；待导入标记已保留。")
+        val restarted = restartCore()
+        if (!restarted.ok) {
+            return RootResult(1, "配置已写入数据库 revision $revision，但重启加载未完成；待导入标记已保留。\n${restarted.output}")
+        }
+        val verified = verifyDatabaseRevision(revision)
+        if (!verified.ok) return verified
+        root("rm -f '$CONFIG_IMPORT_PENDING'")
+        return RootResult(
+            0,
+            listOf("待保存配置已导入数据库并完成重启", "活动 revision：$revision", started.output, imported.output, restarted.output)
+                .filter { it.isNotBlank() }.joinToString("\n")
+        )
+    }
+
+    private fun startCore(): RootResult {
         val controlEnabled = appContext?.let { DatabaseBootstrap.readWifiSettings(it, HOME).second.enabled } ?: false
         val startCommand = if (controlEnabled) {
             "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' up ebpf && " +
@@ -219,7 +270,7 @@ object RootRuntime {
         } else {
             "'$BOXCTL' --home '$HOME' --core honk --bin-path '$BIN/honk' --config '$CONFIG' boot"
         }
-        val started = root(
+        return root(
             """
             test -x '$BIN/boxctl' || { echo 'boxctl 未安装，请重新打开应用部署运行文件'; exit 1; }
             test -x '$BIN/honk-core' || { echo 'honk-core 未安装'; exit 1; }
@@ -232,8 +283,16 @@ object RootRuntime {
             $startCommand
             """.trimIndent()
         )
-        if (!started.ok) return started
-        return started
+    }
+
+    private fun restartCore(): RootResult {
+        val stopped = stop()
+        if (!stopped.ok) return RootResult(stopped.code, "重启失败：停止现有服务失败\n${stopped.output}")
+        val started = startCore()
+        return RootResult(
+            started.code,
+            listOf("已停止旧 Core", started.output).filter { it.isNotBlank() }.joinToString("\n")
+        )
     }
 
     fun restart(): RootResult {
@@ -267,6 +326,132 @@ object RootRuntime {
             "无法持久保存 Native API 认证密钥"
         }
         return generated
+    }
+
+    private fun nativeApiRequest(
+        method: String,
+        path: String,
+        body: String? = null,
+        headers: Map<String, String> = emptyMap()
+    ): NativeApiReply {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("http://127.0.0.1:9527$path").openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 5000
+                readTimeout = 10000
+                useCaches = false
+                setRequestProperty("Authorization", "Bearer ${nativeApiSecret()}")
+                setRequestProperty("Accept", "application/json")
+                headers.forEach { (name, value) -> setRequestProperty(name, value) }
+                if (body != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+            }
+            if (body != null) {
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val responseBody = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            NativeApiReply(code, responseBody, connection.getHeaderField("Location"))
+        } catch (error: Exception) {
+            NativeApiReply(0, error.message ?: "Native API 连接失败", null)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun nativeApiStoreKind(): String? {
+        val response = nativeApiRequest("GET", "/api/v1/config")
+        if (response.code != 200) return null
+        return runCatching {
+            JSONObject(response.body).optJSONObject("x-honk")
+                ?.optJSONObject("store")?.optString("kind")
+        }.getOrNull()?.takeIf { it == "db" || it == "file" }
+    }
+
+    private fun databaseActiveRevision(): String? {
+        val response = nativeApiRequest("GET", "/api/v1/x-honk/config/revisions")
+        if (response.code != 200) return null
+        return runCatching {
+            JSONObject(response.body).opt("active")?.toString()
+        }.getOrNull()?.takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    private fun nativeApiFailure(response: NativeApiReply): String {
+        if (response.code == 0) return response.body
+        val detail = runCatching {
+            val error = JSONObject(response.body).optJSONObject("error")
+            listOf(
+                error?.optString("code").orEmpty(),
+                error?.optString("message").orEmpty()
+            ).filter { it.isNotBlank() }.joinToString("：")
+        }.getOrDefault("")
+        return "HTTP ${response.code}" + if (detail.isNotBlank()) "：$detail" else "：${response.body.take(500)}"
+    }
+
+    private fun importDatabaseConfig(): RootResult {
+        if (nativeApiStoreKind() != "db") {
+            return RootResult(1, "Core Native API 未确认处于 DB 配置模式，拒绝将文件写入误报为数据库更新")
+        }
+        val before = databaseActiveRevision()
+            ?: return RootResult(1, "无法读取导入前的数据库活动 revision")
+        val accepted = nativeApiRequest(
+            "POST",
+            "/api/v1/x-honk/config/import",
+            """{"replace":true}""",
+            mapOf("Idempotency-Key" to UUID.randomUUID().toString())
+        )
+        if (accepted.code != 202) {
+            return RootResult(1, "Core 未接受配置数据库导入：" + nativeApiFailure(accepted))
+        }
+
+        val href = runCatching { JSONObject(accepted.body).optString("href") }
+            .getOrNull().orEmpty().ifBlank { accepted.location.orEmpty() }
+        if (href.isBlank() || !href.startsWith("/api/v1/operations/")) {
+            return RootResult(1, "Core 已接受导入请求，但未返回有效操作地址；无法确认应用结果")
+        }
+
+        repeat(240) {
+            val operation = nativeApiRequest("GET", href)
+            if (operation.code != 200) {
+                return RootResult(1, "配置导入操作状态读取失败：" + nativeApiFailure(operation))
+            }
+            val state = runCatching { JSONObject(operation.body) }.getOrNull()
+                ?: return RootResult(1, "配置导入操作返回了无效状态")
+            when (state.optString("status")) {
+                "succeeded" -> {
+                    val after = databaseActiveRevision()
+                        ?: return RootResult(1, "导入操作报告成功，但无法读取新的数据库活动 revision")
+                    if (after == before) {
+                        return RootResult(1, "导入操作报告成功，但活动 revision 未变化（仍为 $before），拒绝报告配置已应用")
+                    }
+                    return RootResult(0, "配置数据库导入成功：revision $before → $after")
+                }
+                "failed" -> {
+                    val error = state.optJSONObject("error")
+                    return RootResult(
+                        1,
+                        "配置数据库导入失败：${error?.optString("code").orEmpty()} ${error?.optString("message").orEmpty()}".trim()
+                    )
+                }
+                "queued", "running" -> Thread.sleep(1000)
+                else -> return RootResult(1, "配置导入操作状态异常：${state.optString("status")}")
+            }
+        }
+        return RootResult(1, "配置导入请求已受理，但等待操作完成超时；未确认数据库是否更新，保留待导入标记")
+    }
+
+    private fun verifyDatabaseRevision(expected: String): RootResult {
+        val actual = databaseActiveRevision()
+            ?: return RootResult(1, "无法读取 Core 数据库活动 revision")
+        return if (actual == expected) {
+            RootResult(0, "已核验 Core 当前活动数据库 revision：$actual")
+        } else {
+            RootResult(1, "数据库活动 revision 不匹配：预期 $expected，实际 $actual")
+        }
     }
 
     /**
@@ -389,38 +574,95 @@ object RootRuntime {
             previousProcess.output.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.toSet()
         } else emptySet()
         val wasRunning = previousPids.isNotEmpty()
+        val databaseFile = root("test -s '$DATA_DIR/state/honk.db'")
+        val storeKind = if (wasRunning) nativeApiStoreKind() else null
+        val databaseMode = storeKind == "db" || (!wasRunning && databaseFile.ok) ||
+            (wasRunning && storeKind == null && databaseFile.ok)
         val staged = File(context.filesDir, "config.dae")
         val rollbackPath = "$CONFIG.rollback"
+
         return try {
             staged.writeText(normalizedContent)
-            val script = "set -eu\n" +
-                "test -s '$CONFIG' || { echo '当前 config.dae 不存在'; exit 1; }\n" +
-                "cp -p '$CONFIG' '$CONFIG.bak'\n" +
-                "cp -p '$CONFIG' '$rollbackPath'\n" +
-                "cp " + q(staged.absolutePath) + " '$CONFIG.new'\n" +
-                "chmod 0600 '$CONFIG.new'\n" +
-                "mv -f '$CONFIG.new' '$CONFIG'\n" +
-                "chmod 0600 '$CONFIG'\n" +
-                "echo '新配置已校检并写入 Core 配置文件'\n"
-            val prepared = root(script)
+            val prepared = root(
+                "set -eu\n" +
+                    "test -s '$CONFIG' || { echo '当前 config.dae 不存在'; exit 1; }\n" +
+                    "cp -p '$CONFIG' '$CONFIG.bak'\n" +
+                    "cp -p '$CONFIG' '$rollbackPath'\n" +
+                    "cp " + q(staged.absolutePath) + " '$CONFIG.new'\n" +
+                    "chmod 0600 '$CONFIG.new'\n" +
+                    "mv -f '$CONFIG.new' '$CONFIG'\n" +
+                    "chmod 0600 '$CONFIG'\n" +
+                    "echo '新配置已校检并写入 Core 启动配置文件'\n"
+            )
             if (!prepared.ok) return prepared
 
+            if (databaseMode) {
+                // Import is the Core-supported bridge from -c into the active DB
+                // revision. A file write or process restart alone cannot do this.
+                root("mkdir -p '$HOME/run' && touch '$CONFIG_IMPORT_PENDING'")
+                if (!wasRunning) {
+                    root("rm -f '$rollbackPath'")
+                    return RootResult(
+                        0,
+                        "配置校检通过并已保存。Core 当前未运行；下次启动会先导入配置数据库，再重启加载全部配置（包括需重启项）。"
+                    )
+                }
+
+                val imported = importDatabaseConfig()
+                if (!imported.ok) {
+                    return RootResult(
+                        1,
+                        "配置文件已保存，但 Core 配置数据库尚未确认更新；当前运行配置未宣称已改变。待导入标记已保留。\n" +
+                            imported.output
+                    )
+                }
+                val activeRevision = databaseActiveRevision()
+                    ?: return RootResult(1, "配置导入已完成，但无法读取活动 revision；待导入标记已保留。")
+                val restarted = restartCore()
+                if (!restarted.ok) {
+                    return RootResult(
+                        1,
+                        "配置已写入数据库活动 revision $activeRevision，但 Core 重启未完成；待导入标记已保留。\n" +
+                            restarted.output
+                    )
+                }
+                val processCheck = verifyAppliedProcess(previousPids)
+                val revisionCheck = verifyDatabaseRevision(activeRevision)
+                if (!processCheck.ok || !revisionCheck.ok) {
+                    return RootResult(
+                        1,
+                        "数据库配置已更新，但重启后的进程或活动 revision 核验未通过；待导入标记已保留。\n" +
+                            processCheck.output + "\n" + revisionCheck.output
+                    )
+                }
+                root("rm -f '$CONFIG_IMPORT_PENDING' '$rollbackPath'")
+                return RootResult(
+                    0,
+                    listOf(
+                        "配置校检通过",
+                        "已将编辑器配置导入 Core 配置数据库",
+                        "数据库活动 revision：$activeRevision",
+                        "已重启 Core，确保需重启生效的配置也被重新加载",
+                        processCheck.output,
+                        revisionCheck.output,
+                        restarted.output
+                    ).filter { it.isNotBlank() }.joinToString("\n")
+                )
+            }
+
             if (wasRunning) {
-                // A reload API activation does not restart startup-only components.
-                // Use the same boxctl stop/start lifecycle as an explicit service restart
-                // so every configuration option, including restart-required settings,
-                // is applied by a fresh Core process.
-                val restarted = restart()
+                val restarted = restartCore()
                 val processCheck = if (restarted.ok) verifyAppliedProcess(previousPids)
                     else RootResult(1, "服务重启命令未成功，未检查新进程")
                 if (!restarted.ok || !processCheck.ok) {
-                    val restoreScript = "set -eu\n" +
-                        "cp -p '$rollbackPath' '$CONFIG.restore.new'\n" +
-                        "chmod 0600 '$CONFIG.restore.new'\n" +
-                        "mv -f '$CONFIG.restore.new' '$CONFIG'\n" +
-                        "rm -f '$rollbackPath'\n"
-                    val restored = root(restoreScript)
-                    val recovered = if (restored.ok) restart() else RootResult(1, "旧配置文件恢复失败")
+                    val restored = root(
+                        "set -eu\n" +
+                            "cp -p '$rollbackPath' '$CONFIG.restore.new'\n" +
+                            "chmod 0600 '$CONFIG.restore.new'\n" +
+                            "mv -f '$CONFIG.restore.new' '$CONFIG'\n" +
+                            "rm -f '$rollbackPath'\n"
+                    )
+                    val recovered = if (restored.ok) restartCore() else RootResult(1, "旧配置文件恢复失败")
                     return RootResult(
                         1,
                         if (restored.ok && recovered.ok) {
@@ -432,20 +674,20 @@ object RootRuntime {
                     )
                 }
                 root("rm -f '$rollbackPath'")
-                RootResult(
+                return RootResult(
                     0,
                     listOf(
                         "配置校检通过",
                         "已将编辑器中的配置写入 $CONFIG",
-                        "Honk Core 已停止旧进程并使用新配置重新启动",
+                        "Honk Core 已使用新配置重新启动",
                         processCheck.output,
                         restarted.output
                     ).filter { it.isNotBlank() }.joinToString("\n")
                 )
-            } else {
-                root("rm -f '$rollbackPath'")
-                RootResult(0, "配置校检通过，已保存；Core 当前未运行，下次启动将读取新配置")
             }
+
+            root("rm -f '$rollbackPath'")
+            RootResult(0, "配置校检通过，已保存；Core 当前未运行，下次启动将读取新配置")
         } catch (error: Exception) {
             RootResult(1, "保存配置失败：" + (error.message ?: "unknown"))
         }
