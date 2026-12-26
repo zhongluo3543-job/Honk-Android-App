@@ -15,7 +15,7 @@
 
 安装 APK 后进入“配置”页的“Core 运行环境”：
 
-- **在线导入**：从 `Wcoom/honk-android` 获取最新稳定 `honk-android-arm64` 和 `config.example.dae`；从 `zhongluo3543-job/honk-android` 获取 Wi-Fi 服务控制适配所需的 `boxctl`、`boxbpf`。两边各自的 SHA256 清单都会验证，任一来源缺少资产或校验失败都不会部署。
+- **在线导入**：从 `Wcoom/honk-android` 获取最新稳定 `honk-android-arm64` 和 `config.example.dae`；从 `zhongluo3543-job/honk-android` 的最新正式 `boxproxy-v*` Release 获取 Wi-Fi 服务控制适配所需的 `boxctl`、`boxbpf`。两边各自的 SHA256 清单都会验证，任一来源缺少资产或校验失败都不会部署。
 - **本地导入**：从系统文件选择器选择运行包 ZIP。
 
 本地 ZIP 根目录须包含以下文件：
