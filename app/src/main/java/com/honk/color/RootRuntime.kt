@@ -521,18 +521,18 @@ object RootRuntime {
         val command = """
             set -eu
             i=0
-            while [ "$i" -lt 50 ]; do
+            while [ "${'$'}i" -lt 50 ]; do
               pid="$(pidof honk 2>/dev/null || true)"
-              if [ -n "$pid" ]; then
-                set -- $pid
-                [ "$#" -eq 1 ] || { echo "检测到多个 Honk 进程：$pid"; exit 1; }
-                current="$1"
-                grep -aF -- "$CONFIG" "/proc/$current/cmdline" >/dev/null || { echo "新进程未使用预期配置路径"; exit 1; }
-                case " $oldPids " in *" $current "*) echo "Hon​​k PID 未变化：$current"; exit 1 ;; esac
-                echo "已确认新 Honk 进程：PID=$current，配置路径=$CONFIG"
+              if [ -n "${'$'}pid" ]; then
+                set -- ${'$'}pid
+                [ "${'$'}#" -eq 1 ] || { echo "检测到多个 Honk 进程：${'$'}pid"; exit 1; }
+                current="${'$'}1"
+                grep -aF -- "$CONFIG" "/proc/${'$'}current/cmdline" >/dev/null || { echo "新进程未使用预期配置路径"; exit 1; }
+                case " $oldPids " in *" ${'$'}current "*) echo "Honk PID 未变化：${'$'}current"; exit 1 ;; esac
+                echo "已确认新 Honk 进程：PID=${'$'}current，配置路径=$CONFIG"
                 exit 0
               fi
-              i=$((i + 1))
+              i=${'$'}((i + 1))
               sleep 0.1
             done
             echo "启动后未检测到 Honk 进程"
@@ -540,7 +540,6 @@ object RootRuntime {
         """.trimIndent()
         return root(command)
     }
-
     fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {
         val context = appContext ?: return Pair(RootResult(1, "应用运行环境尚未初始化"), WifiServiceSettings())
         return DatabaseBootstrap.readWifiSettings(context, HOME)
