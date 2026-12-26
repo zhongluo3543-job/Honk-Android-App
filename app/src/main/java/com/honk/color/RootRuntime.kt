@@ -26,7 +26,7 @@ object RootRuntime {
     private const val BOXCTL = BIN + "/boxctl"
     private const val DATA_DIR = HOME + "/honk/data"
     private const val BOOT_SERVICE = "/data/adb/service.d/90-honk-only.sh"
-    private const val CONFIG_IMPORT_PENDING = "$HOME/run/config-import-pending"
+    private const val CONFIG_IMPORT_PENDING = HOME + "/run/config-import-pending"
 
     @Volatile private var appContext: Context? = null
 
