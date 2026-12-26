@@ -24,7 +24,7 @@ object RuntimeImportManager {
         // Wcoom is the sole source of honk-core. The Android Wi-Fi service
         // controller remains an App feature and uses this project's boxctl/boxbpf.
         val coreRelease = latestStableRelease(CORE_REPO, "Wcoom Core")
-        val controlRelease = latestStableRelease(CONTROL_REPO, "Wi-Fi 服务控制组件")
+        val controlRelease = latestControlRelease(CONTROL_REPO)
         val coreTag = coreRelease.optString("tag_name")
         val controlTag = controlRelease.optString("tag_name")
         val coreAssets = releaseAssets(coreRelease)
@@ -94,6 +94,43 @@ object RuntimeImportManager {
                 }
                 require(release.optString("tag_name").isNotBlank()) { "$label 缺少版本标签" }
             }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * Service-control binaries are published independently from the Core.
+     * Select only boxproxy-v* releases so a newer Wcoom/Core release cannot
+     * accidentally make the App import an older control-component build.
+     */
+    private fun latestControlRelease(repository: String): JSONObject {
+        val api = URL("https://api.github.com/repos/$repository/releases?per_page=100")
+        val connection = (api.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20000
+            readTimeout = 30000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "Honk-Color-Android")
+        }
+        return try {
+            require(connection.responseCode in 200..299) {
+                "获取 Wi-Fi 服务控制组件 Release 失败 HTTP ${connection.responseCode}"
+            }
+            val releases = connection.inputStream.bufferedReader().use { org.json.JSONArray(it.readText()) }
+            var selected: JSONObject? = null
+            for (index in 0 until releases.length()) {
+                val release = releases.getJSONObject(index)
+                if (release.optBoolean("draft") || release.optBoolean("prerelease")) continue
+                if (!release.optString("tag_name").startsWith("boxproxy-v")) continue
+                val assets = releaseAssets(release)
+                if (listOf("boxctl", "boxbpf", "SHA256SUMS.txt").all { !assets[it].isNullOrBlank() }) {
+                    selected = release
+                    break
+                }
+            }
+            selected ?: throw IllegalStateException(
+                "未找到包含 boxctl、boxbpf 和 SHA256SUMS.txt 的正式 boxproxy Release"
+            )
         } finally {
             connection.disconnect()
         }
