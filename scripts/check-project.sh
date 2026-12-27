@@ -5,6 +5,8 @@ cd "$ROOT"
 
 for path in \
   app/src/main/AndroidManifest.xml \
+  app/src/main/res/xml/network_security_config.xml \
+  app/src/main/java/com/honk/color/ConfigSecurity.kt \
   app/src/main/java/com/honk/color/MainActivity.kt \
   app/src/main/java/com/honk/color/RuntimeImportManager.kt \
   app/src/main/java/com/honk/color/RootRuntime.kt \
@@ -29,6 +31,16 @@ grep -Fq 'build-tools;37.0.0' .github/workflows/android.yml
 grep -Fq 'assembleRelease' .github/workflows/android.yml
 grep -Fq 'application-debuggable' scripts/verify-apk.sh
 grep -Fq 'android:icon="@mipmap/ic_launcher"' app/src/main/AndroidManifest.xml
+grep -Fq 'android:usesCleartextTraffic="false"' app/src/main/AndroidManifest.xml
+grep -Fq 'networkSecurityConfig' app/src/main/AndroidManifest.xml
+grep -Fq 'l4proto(udp) && dport(3478' app/src/main/java/com/honk/color/ConfigSecurity.kt
+grep -Fq 'default: block' app/src/main/java/com/honk/color/ConfigSecurity.kt
+grep -Fq 'topLevelOnly = true' app/src/main/java/com/honk/color/ConfigSecurity.kt
+grep -Fq 'ConfigSecurity.enforceWebRtcProtection' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'ConfigSecurity.isProtected' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'for name in honk honk-core' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'Proxy.NO_PROXY' app/src/main/java/com/honk/color/TrafficMonitor.kt
+grep -Fq 'HONK_CORE_STATE=RUNNING' app/src/main/java/com/honk/color/RootRuntime.kt
 grep -Fq 'HONK_CORE_STATE=' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq 'importConfigLauncher' app/src/main/java/com/honk/color/MainActivity.kt
 grep -Fq '校检并保存' app/src/main/java/com/honk/color/MainActivity.kt
