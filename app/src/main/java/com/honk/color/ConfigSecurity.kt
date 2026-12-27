@@ -28,6 +28,8 @@ internal object ConfigSecurity {
 
     private data class Block(val start: Int, val open: Int, val close: Int)
 
+    private val SECRET_LINE = Regex("^[\\t ]*secret[\\t ]*:.*$")
+
     /**
      * Idempotently adds the deny-by-default WebRTC group and moves the compact
      * guard to the very top of routing. Placing it before broad direct/proxy
@@ -63,6 +65,13 @@ internal object ConfigSecurity {
         val beforeFallback = body.substring(0, fallback.range.first)
         return beforeFallback.trimStart().startsWith(GUARD_BEGIN) && hasRequiredRules(beforeFallback)
     }
+
+    /** Content identity used after reload; listener secrets are stripped in DB mode. */
+    fun comparable(content: String): String =
+        content.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+            .filterNot { SECRET_LINE.matches(it) }
+            .joinToString("\n")
+            .trimEnd() + "\n"
 
     private fun ensureWebRtcGroup(content: String, routing: Block): String {
         val group = findBlock(content, "group", topLevelOnly = true)
