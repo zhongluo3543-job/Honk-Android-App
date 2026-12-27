@@ -32,6 +32,15 @@
 - [ ] 配置页可从系统文件选择器导入 `.dae`，并可编辑、导出
 - [ ] 配置校检调用内置 Honk Core `-t`；失败时现有配置保持不变
 - [ ] 修改配置保存后生成 `config.dae.bak`
+- [ ] file-backed Core 运行时，配置保存后状态显示新 PID、新 generation，且不会误进入数据库导入
+- [ ] Core 进程名分别为 `honk` 或 `honk-core` 时均能识别为运行中并执行重载
+- [ ] Core 停止时保存配置，下次启动读取新文件；DB 模式存在 `state/honk.db` 时写入待导入标记
+- [ ] 启用授权 `native_api` 后 Core 自动升级 DB 模式时，App 能显示 store=db，并在磁盘配置与活动 revision 不一致时自动导入
+- [ ] Native API 不可用时运行中保存返回明确失败，不伪报活动配置已更新
+- [ ] 导入缺少 WebRTC 守卫的旧配置时，校检/保存后 `routing` 最前部出现 STUN/TURN 守卫且 `WebRTC.default = block`
+- [ ] 状态页显示 Native API、配置存储、generation、WebRTC 守卫、datapath 与 routing 状态
+- [ ] 系统代理/VPN 开启时 Clash `/traffic` 仍通过本机回环读取，不误报核心断联
+- [ ] 保存 Wi-Fi 规则前 monitor/Core 停止，保存后按原状态恢复；Core 运行中不直接覆盖 `box.db`
 - [ ] 示例配置未替换时，启动按钮给出提示而不是启动空节点配置
 - [ ] 配置完成后启动 eBPF 模式，状态能显示真实 PID / 运行状态
 - [ ] 首页状态详情默认折叠，展开时只显示简要状态

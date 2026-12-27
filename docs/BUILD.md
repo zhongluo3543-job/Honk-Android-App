@@ -26,7 +26,7 @@
 - `config.example.dae`
 - `SHA256SUMS.txt`
 
-导入会验证 SHA-256 和 ELF64/AArch64。验证失败不会替换已安装文件。成功后才部署至 `/data/adb/honk-only`。Core 版本更新不会覆盖现有配置，也不会自动重启正在运行的 Core；如需切换到新版本，导入后手动重启服务。服务页内可设置全局 Wi-Fi 自动控制开关、两组 SSID/BSSID 触发规则，并保留手动启停。
+导入会验证 SHA-256 和 ELF64/AArch64。验证失败不会替换已安装文件。成功后才部署至 `/data/adb/honk-only`。Core 版本更新不会覆盖现有配置，也不会自动重启正在运行的 Core；如需切换到新版本，导入后手动重启服务。Android 上 Honk 在 `native_api` 已授权写入时自动升级为 DB 模式；App 以 Native API `store.kind` 为准，启动/保存时发现 `config.dae` 与活动 revision 不一致会自动导入，并同步 Native API 认证、注入 WebRTC 守卫、重启后校验活动内容。服务页内可设置全局 Wi-Fi 自动控制开关、两组 SSID/BSSID 触发规则，并保留手动启停。
 
 ## Core Release 资产契约
 

@@ -18,7 +18,8 @@
 
 | 仓库 | 职责 |
 |---|---|
-| `Wcoom/honk-android` | `honk-core` 上游唯一来源，在线导入始终跟随最新稳定 Release |\n| `zhongluo3543-job/honk-android` / `core-release-pipeline` | 只提供 Android Wi-Fi 服务控制适配所需的 `boxctl`、`boxbpf` 和校验清单 |
+| `Wcoom/honk-android` | `honk-core` 上游唯一来源，在线导入始终跟随最新稳定 Release |
+| `zhongluo3543-job/honk-android` / `core-release-pipeline` | 只提供 Android Wi-Fi 服务控制适配所需的 `boxctl`、`boxbpf` 和校验清单 |
 | `zhongluo3543/Honk-Android-App` / `apk-release-pipeline` | 轻量 APK 壳构建与发布；安装后导入 Core |
 
 ## 运行时导入
@@ -33,10 +34,12 @@
 
 - `MainActivity.kt`：Compose UI、配置/日志页面、在线/本地运行时导入入口、Doona WebView；服务页内置 Wi-Fi 服务控制设置。
 - `RuntimeImportManager.kt`：Core Release 获取、本地 ZIP 解包、SHA-256 与 ELF 架构校验。
-- `RootRuntime.kt`：Root 运行文件部署、开机入口、配置备份、候选配置校检、状态/启停/日志；`bin/honk` 指向 `bin/honk-core`。
-- `DatabaseBootstrap.kt`：初始化 boxctl profile、修复兼容字段、管理两组配对 Wi-Fi 规则（SSID/BSSID 支持多值匹配）。
+- `RootRuntime.kt`：Root 运行文件部署、开机入口、配置备份、候选配置校检、状态/启停/日志；`bin/honk` 指向 `bin/honk-core`。配置保存后同时核验 `honk`/`honk-core` 新 PID、Native API `store.kind`、`generation_id`、活动源中的 data_dir 与 WebRTC 守卫；原生 API 不可用时不伪报配置已应用。
+- `ConfigSecurity.kt`：规范化 `config.dae`，强制 WebRTC 策略组 `default: block`，并在 `routing` 最前部注入幂等的 STUN/TURN/WebRTC 守卫（优先于宽泛直连、代理域名与 fallback 规则）。该模块不访问 Core 数据面，只防止旧配置或手写配置静默绕过。
+- `DatabaseBootstrap.kt`：初始化 boxctl profile、修复兼容字段、管理两组配对 Wi-Fi 规则（SSID/BSSID 支持多值匹配）。Wi-Fi 规则保存改由 RootRuntime 先停止 monitor/Core，再原子替换 `box.db`，避免 WAL 并发丢失。
 - `HonkServiceController.kt`：Mutex 串行化 Root 操作；服务页支持全局自动控制开关、手动启动/停止，以及 Wi-Fi 断开/连接时的两组配对动作规则。
-- `TrafficMonitor.kt`：读取本机 Clash API 流量数据。
+- `TrafficMonitor.kt`：读取本机 Clash API 流量数据；控制连接固定 `Proxy.NO_PROXY`，不随系统代理/VPN 误走而误报断联。
+- `network_security_config.xml`：默认禁止明文，仅允许 `localhost`/`127.0.0.1` 的本机 API。
 
 ## 构建与发布
 

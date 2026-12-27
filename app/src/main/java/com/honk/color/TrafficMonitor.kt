@@ -9,6 +9,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URL
 
 data class TrafficPoint(val uploadBytesPerSecond: Long, val downloadBytesPerSecond: Long)
@@ -39,10 +40,14 @@ object TrafficMonitor {
             while (isActive) {
                 var connection: HttpURLConnection? = null
                 try {
-                    connection = URL(endpoint.url).openConnection() as HttpURLConnection
+                    // Never let the app's traffic telemetry follow a system or
+                    // VPN proxy. It is a loopback control stream, not datapath
+                    // traffic; using the default proxy caused false disconnects.
+                    connection = URL(endpoint.url).openConnection(Proxy.NO_PROXY) as HttpURLConnection
                     connection.requestMethod = "GET"
                     connection.connectTimeout = 3000
-                    connection.readTimeout = 6000
+                    connection.readTimeout = 0
+                    connection.useCaches = false
                     connection.setRequestProperty("Accept", "application/json")
                     if (endpoint.secret.isNotEmpty()) {
                         connection.setRequestProperty("Authorization", "Bearer ${endpoint.secret}")
