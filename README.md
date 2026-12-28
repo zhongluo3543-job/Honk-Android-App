@@ -6,7 +6,8 @@ Android Root 控制应用，包名为 `com.honk.color`。App 与 Core 是两个�
 
 - APK 是轻量控制壳，不内置 Honk Core、boxctl 或 boxbpf。
 - 在配置页在线导入 Core Release，或导入本地 ARM64 runtime ZIP。
-- 在线来源：[Core 最新正式 Release](https://github.com/zhongluo3543-job/honk-android/releases/latest)。
+- Core 在线来源：[Wcoom 最新正式 Release](https://github.com/Wcoom/honk-android/releases/latest)，提供 `honk-android-arm64` 与 `config.example.dae`。
+- 控制组件在线来源：[boxproxy 最新正式 Release](https://github.com/zhongluo3543-job/honk-android/releases?q=boxproxy-v&expanded=true)，提供适配 Android Wi-Fi 服务控制的 `boxctl` 与 `boxbpf`。
 - 导入时校验 SHA-256 与 ELF64/AArch64；通过后才部署到 `/data/adb/honk-only`。
 - 首次部署不会覆盖现有 `config.dae` 或数据库。
 - 配置先在编辑区校检，保存时自动补齐 Native API Bearer 认证，并强制 `native_api.config_write=false`，让 Core 保持文件模式；App 不再自动添加或锁定 WebRTC/STUN/TURN 规则。保存后会写入 `config.dae`，运行中则重启 Core（包括修改需重启设置）并核验 PID、文件存储模式、活动配置 generation 和活动内容；同步失败时按 UI 提示处理，不要把文件保存误认为流量路径已经更新。
@@ -18,20 +19,22 @@ Android Root 控制应用，包名为 `com.honk.color`。App 与 Core 是两个�
 
 Core 的 eBPF 数据路径和 GeoIP 路由支持 IPv4/IPv6，接口 watcher 监听 IPv6 地址与路由事件，WAN 转发时会尝试保留 RA 接收。但 Android/运营商仍须提供可用 IPv6 地址和默认路由，且设备上的 WAN 接口必须被 Core 正确识别和绑定。`dns.ipversion_prefer` 只设置 DNS/拨号地址偏好，不会启用 IPv6 接管。
 
-IPv6-only 或 Android 多网络设备若无法由 IPv4 默认路由探测出 WAN，可在 Core 配置中填写实机确认的接口名。变更前先备份配置，并分别验证 Wi-Fi、蜂窝网络、IPv6 DNS、私网路由及切网后绑定状态。详见 [Core Android IPv6 指南](https://github.com/zhongluo3543-job/honk-android/blob/core-release-pipeline/src/doc/zh/operations/android-ipv6.md) 和可选 [IPv6 routing 规则片段](https://github.com/zhongluo3543-job/honk-android/blob/core-release-pipeline/config/android-ipv6-routing.dae)。规则片段必须合并进现有顶层 `routing` 的前部；不要放到 `fallback` 之后。
+IPv6-only 或 Android 多网络设备若无法由 IPv4 默认路由探测出 WAN，可在 Core 配置中填写实机确认的接口名。变更前先备份配置，并分别验证 Wi-Fi、蜂窝网络、IPv6 DNS、私网路由及切网后绑定状态。配置字段说明见 [Wcoom Core 配置参考](https://github.com/Wcoom/honk-android/blob/main/src/doc/zh/reference/global.md)。
 
 ## Core 运行包格式
 
-Core Release 单独发布以下文件：
+在线导入由两个 Release 组成：
+
+- Wcoom Core Release：`honk-android-arm64`、`config.example.dae`、`SHA256SUMS.txt`
+- 控制组件 Release（`boxproxy-v*`）：`boxctl`、`boxbpf`、`SHA256SUMS.txt`
+
+本地导入 ZIP 必须在根目录包含以下五个文件，校验清单需覆盖其中全部二进制和配置模板：
 
 - `honk-android-arm64`
 - `boxctl`
 - `boxbpf`
 - `config.example.dae`
 - `SHA256SUMS.txt`
-- `honk-android-runtime-arm64.zip`，包含上述五个文件，位于 ZIP 根目录
-
-本地 ZIP 必须使用同样文件名，校验清单覆盖 Core、boxctl、boxbpf 和配置模板。
 
 ## 构建
 
