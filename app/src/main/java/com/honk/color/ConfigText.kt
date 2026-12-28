@@ -22,13 +22,16 @@ internal object ConfigText {
     )
 
     private val SECRET_LINE = Regex("^[\\t ]*secret[\\t ]*:.*$")
+    private val AUTO_WAN_RUNTIME_EXTRA =
+        Regex("^([\\t ]*wan_interface[\\t ]*:[\\t ]*['\"]?auto['\"]?)[ \\t]*,.*$")
 
     private data class Block(val start: Int, val open: Int, val close: Int)
 
-    /** Content identity used after reload; listener secrets are stripped in DB mode. */
+    /** Content identity used after reload; ignore app-added secrets and boxctl's IPv6 WAN expansion. */
     fun comparable(content: String): String =
         content.replace("\r\n", "\n").replace('\r', '\n').split('\n')
             .filterNot { SECRET_LINE.matches(it) }
+            .map { line -> AUTO_WAN_RUNTIME_EXTRA.replace(line) { it.groupValues[1] } }
             .joinToString("\n")
             .trimEnd() + "\n"
 
