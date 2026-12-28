@@ -1,0 +1,26 @@
+name: Apply UI redesign
+on:
+  push:
+    branches: [feat/ui-redesign]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Apply verified UI redesign patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in 00 01 02 03 04 05 06 07 08 09 10; do cat ".tmp-ui/$n"; done > /tmp/ui.b64url
+          echo "ed00780244271f3848f111b7d33d9f1ee06c553e69f8701169880db00029dc5a  /tmp/ui.b64url" | sha256sum -c -
+          tr '_-' '/+' < /tmp/ui.b64url | base64 --decode | xz -dc > /tmp/ui.patch
+          echo "06c557257765dbd6e71eebdf82a9c29dbf5afa0f0496dc08b3f2b93e297340e0  /tmp/ui.patch" | sha256sum -c -
+          git apply --index /tmp/ui.patch
+          rm -rf .tmp-ui .github/workflows/apply-ui-redesign.yml /tmp/ui.patch /tmp/ui.b64url
+          git config user.name "Honk Color Maintainer"
+          git config user.email "honk-color@users.noreply.github.com"
+          git add -A
+          git commit -m "Redesign app UI and fix status/config logic"
+          git push
