@@ -34,8 +34,8 @@
 
 - `MainActivity.kt`：Compose UI、配置/日志页面、在线/本地运行时导入入口、Doona WebView；服务页内置 Wi-Fi 服务控制设置。
 - `RuntimeImportManager.kt`：Core Release 获取、本地 ZIP 解包、SHA-256 与 ELF 架构校验。
-- `RootRuntime.kt`：Root 运行文件部署、开机入口、配置备份、候选配置校检、状态/启停/日志；`bin/honk` 指向 `bin/honk-core`。配置保存后同时核验 `honk`/`honk-core` 新 PID、Native API `store.kind`、`generation_id` 与活动源中的 data_dir；原生 API 不可用时不伪报配置已应用。
-- `ConfigText.kt`：配置文本比较，并清理旧版本自动注入的 `HONK_COLOR_WEBRTC_GUARD` 路由块与默认 `WebRTC` 策略组。仅匹配旧版精确内容，不修改用户自定义规则，也不再添加或锁定任何 WebRTC 规则。
+- `RootRuntime.kt`：Root 运行文件部署、开机入口、配置备份、候选配置校检、状态/启停/日志；`bin/honk` 指向 `bin/honk-core`。保存后强制 `native_api.config_write=false` 保持文件模式，运行中重启 Core 并核验 `honk`/`honk-core` 新 PID、`store.kind=file`、`generation_id` 与活动源中的 data_dir；原生 API 不可用时不伪报配置已应用。
+- `ConfigText.kt`：配置文本比较（过滤 secret 行，并忽略 boxctl 为 IPv6 自动扩展的 `wan_interface: auto, ...` 列表），并清理旧版本自动注入的 `HONK_COLOR_WEBRTC_GUARD` 路由块与默认 `WebRTC` 策略组。仅匹配旧版精确内容，不修改用户自定义规则，也不再添加或锁定任何 WebRTC 规则。
 - `DatabaseBootstrap.kt`：初始化 boxctl profile、修复兼容字段、管理两组配对 Wi-Fi 规则（SSID/BSSID 支持多值匹配）。Wi-Fi 规则保存改由 RootRuntime 先停止 monitor/Core，再原子替换 `box.db`，避免 WAL 并发丢失。
 - `HonkServiceController.kt`：Mutex 串行化 Root 操作；服务页支持全局自动控制开关、手动启动/停止，以及 Wi-Fi 断开/连接时的两组配对动作规则。
 - `TrafficMonitor.kt`：读取本机 Clash API 流量数据；控制连接固定 `Proxy.NO_PROXY`，不随系统代理/VPN 误走而误报断联。

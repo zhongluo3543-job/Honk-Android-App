@@ -36,6 +36,10 @@ grep -Fq 'networkSecurityConfig' app/src/main/AndroidManifest.xml
 grep -Fq 'fun stripLegacyWebRtcGuard' app/src/main/java/com/honk/color/ConfigText.kt
 grep -Fq 'topLevelOnly = true' app/src/main/java/com/honk/color/ConfigText.kt
 grep -Fq 'ConfigText.stripLegacyWebRtcGuard' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq '"config_write" to "false"' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'config_write: false' app/src/main/java/com/honk/color/RootRuntime.kt
+grep -Fq 'AUTO_WAN_RUNTIME_EXTRA' app/src/main/java/com/honk/color/ConfigText.kt
+grep -Fq 'startup-config.dae' app/src/main/java/com/honk/color/RootRuntime.kt
 ! grep -Fq 'enforceWebRtcProtection' app/src/main/java/com/honk/color/RootRuntime.kt app/src/main/java/com/honk/color/ConfigText.kt
 ! grep -Fq 'isProtected' app/src/main/java/com/honk/color/RootRuntime.kt app/src/main/java/com/honk/color/ConfigText.kt
 ! grep -Fq 'l4proto(udp) && dport(3478' app/src/main/java/com/honk/color/ConfigText.kt app/src/main/java/com/honk/color/RootRuntime.kt

@@ -32,11 +32,12 @@
 - [ ] 配置页可从系统文件选择器导入 `.dae`，并可编辑、导出
 - [ ] 配置校检调用内置 Honk Core `-t`；失败时现有配置保持不变
 - [ ] 修改配置保存后生成 `config.dae.bak`
-- [ ] file-backed Core 运行时，配置保存后状态显示新 PID、新 generation，且不会误进入数据库导入
+- [ ] 配置保存后强制 `native_api.config_write=false`，Core 以 `store=file` 运行，不自动升级 DB 模式
 - [ ] Core 进程名分别为 `honk` 或 `honk-core` 时均能识别为运行中并执行重载
-- [ ] Core 停止时保存配置，下次启动读取新文件；DB 模式存在 `state/honk.db` 时写入待导入标记
-- [ ] 启用授权 `native_api` 后 Core 自动升级 DB 模式时，App 能显示 store=db，并在磁盘配置与活动 revision 不一致时自动导入
-- [ ] Native API 不可用时运行中保存返回明确失败，不伪报活动配置已更新
+- [ ] Core 运行中连续修改两次配置（含检查间隔、WAN 接口或 geodata URL 等需重启项），每次保存均重启并核验新 PID、新 generation 与最新活动内容
+- [ ] `boxctl` 运行配置路径为 `run/state/config/startup-config.dae` 时，进程路径核验仍通过；保存失败会恢复旧配置并重启
+- [ ] Native API 不可用或未进入文件模式时运行中保存返回明确失败，不伪报活动配置已更新
+- [ ] 首次启动后修改配置文件并重启仍能生效，不会因 DB import 的 `listener_settings_changed` 或 `restart-required` 被拒绝
 - [ ] 保存配置时不再自动添加 WebRTC 策略组或 STUN/TURN 路由规则，也不因缺少这些规则而拒绝校检或保存
 - [ ] 旧版本自动注入的 `HONK_COLOR_WEBRTC_GUARD` 与默认 `WebRTC` 策略组会被清理，用户自定义规则保持不变
 - [ ] 状态页显示 Native API、配置存储、generation、datapath 与 routing 状态（不再显示 WebRTC 守卫）
