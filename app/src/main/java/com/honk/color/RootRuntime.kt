@@ -183,7 +183,7 @@ object RootRuntime {
             set -e
             '$BOXCTL' --home '$HOME' --core honk --bin-path '$CORE_ENTRY' --config '$CONFIG' service status
             '$BOXCTL' --home '$HOME' monitor status
-            dumpsys wifi 2>/dev/null | grep -m 2 -E 'SSID:|BSSID:' | sed 's/^/Wi-Fi: /' || true
+            dumpsys wifi 2>/dev/null | grep -m 1 'mWifiInfo SSID' | cut -c1-400 || true
             """.trimIndent()
         )
         if (!result.ok) return result
