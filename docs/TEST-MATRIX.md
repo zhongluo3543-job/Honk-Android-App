@@ -37,8 +37,9 @@
 - [ ] Core 停止时保存配置，下次启动读取新文件；DB 模式存在 `state/honk.db` 时写入待导入标记
 - [ ] 启用授权 `native_api` 后 Core 自动升级 DB 模式时，App 能显示 store=db，并在磁盘配置与活动 revision 不一致时自动导入
 - [ ] Native API 不可用时运行中保存返回明确失败，不伪报活动配置已更新
-- [ ] 导入缺少 WebRTC 守卫的旧配置时，校检/保存后 `routing` 最前部出现 STUN/TURN 守卫且 `WebRTC.default = block`
-- [ ] 状态页显示 Native API、配置存储、generation、WebRTC 守卫、datapath 与 routing 状态
+- [ ] 保存配置时不再自动添加 WebRTC 策略组或 STUN/TURN 路由规则，也不因缺少这些规则而拒绝校检或保存
+- [ ] 旧版本自动注入的 `HONK_COLOR_WEBRTC_GUARD` 与默认 `WebRTC` 策略组会被清理，用户自定义规则保持不变
+- [ ] 状态页显示 Native API、配置存储、generation、datapath 与 routing 状态（不再显示 WebRTC 守卫）
 - [ ] 系统代理/VPN 开启时 Clash `/traffic` 仍通过本机回环读取，不误报核心断联
 - [ ] 保存 Wi-Fi 规则前 monitor/Core 停止，保存后按原状态恢复；Core 运行中不直接覆盖 `box.db`
 - [ ] 示例配置未替换时，启动按钮给出提示而不是启动空节点配置

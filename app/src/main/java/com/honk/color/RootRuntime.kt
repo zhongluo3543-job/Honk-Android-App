@@ -222,7 +222,7 @@ object RootRuntime {
                 cp ${q(staged.absolutePath)} '$CONFIG.native-api-auth.new'
                 chmod 0600 '$CONFIG.native-api-auth.new'
                 mv -f '$CONFIG.native-api-auth.new' '$CONFIG'
-                echo '已为现有配置启用 Native API Bearer 认证'
+                echo '已更新现有运行配置'
                 """.trimIndent()
             )
         } catch (error: Exception) {
@@ -272,7 +272,7 @@ object RootRuntime {
         val currentConfig = readConfig()
         val activeContent = activeSourceContent()
         val fileDiffers = currentConfig.ok && activeContent != null &&
-            ConfigSecurity.comparable(currentConfig.output) != ConfigSecurity.comparable(activeContent)
+            ConfigText.comparable(currentConfig.output) != ConfigText.comparable(activeContent)
         if (!pending.ok && !fileDiffers) {
             if (activeContent == null) {
                 return RootResult(
@@ -462,17 +462,10 @@ object RootRuntime {
         val health = ebpf?.optString("health").orEmpty()
         val routing = datapathJson?.optJSONObject("x-honk")
             ?.optJSONObject("routing")?.optString("state").orEmpty()
-        val activeContent = mainSourceContent(configJson)
-        val webRtcGuard = when {
-            activeContent.isBlank() -> "未知"
-            ConfigSecurity.isProtected(activeContent) -> "已加载"
-            else -> "缺失"
-        }
         return listOfNotNull(
             "Native API：已连接",
             store.takeIf { it.isNotBlank() }?.let { "配置存储=$it" },
             generation?.let { "generation=$it" },
-            "WebRTC 守卫=$webRtcGuard",
             listOf(state, hooks, health).filter { it.isNotBlank() }
                 .distinct().joinToString("/").takeIf { it.isNotBlank() }?.let { "datapath=$it" },
             routing.takeIf { it.isNotBlank() }?.let { "routing=$it" }
@@ -680,13 +673,13 @@ object RootRuntime {
             }
         }
         normalized = ensureNativeApi(normalized)
-        return runCatching { ConfigSecurity.enforceWebRtcProtection(normalized) }.getOrNull()
+        return ConfigText.stripLegacyWebRtcGuard(normalized)
     }
 
     fun validateConfig(content: String): RootResult {
         val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
         val normalized = normalizeConfigContent(content)
-            ?: return RootResult(1, "配置校检失败：缺少 global.data_dir 或 routing 区块；无法启用 WebRTC 防泄漏")
+            ?: return RootResult(1, "配置校检失败：缺少 global.data_dir")
         val staged = File(context.cacheDir, "honk-config-check.dae")
         return try {
             staged.writeText(normalized)
@@ -717,7 +710,7 @@ object RootRuntime {
     fun saveConfig(content: String): RootResult {
         val context = appContext ?: return RootResult(1, "应用运行环境尚未初始化")
         val normalizedContent = normalizeConfigContent(content)
-            ?: return RootResult(1, "保存失败：缺少 global.data_dir 或 routing 区块；无法启用 WebRTC 防泄漏")
+            ?: return RootResult(1, "保存失败：缺少 global.data_dir")
         val validation = validateConfig(normalizedContent)
         if (!validation.ok) return validation.copy(output = "配置校检失败，未修改现有配置：\n" + validation.output)
 
@@ -947,15 +940,12 @@ object RootRuntime {
         if (!activeContent.contains(DATA_DIR)) {
             return RootResult(1, "Core 活动配置未使用预期 data_dir：$DATA_DIR")
         }
-        if (!ConfigSecurity.isProtected(activeContent)) {
-            return RootResult(1, "Core 活动配置缺少 WebRTC 防泄漏守卫，拒绝报告已安全应用")
-        }
         if (expectedContent != null &&
-            ConfigSecurity.comparable(activeContent) != ConfigSecurity.comparable(expectedContent)
+            ConfigText.comparable(activeContent) != ConfigText.comparable(expectedContent)
         ) {
             return RootResult(1, "Core 活动配置内容与刚保存的配置不一致，拒绝报告已安全应用")
         }
-        return RootResult(0, "已确认 Core 活动配置：store=$store，generation=$generation，WebRTC 守卫=已加载")
+        return RootResult(0, "已确认 Core 活动配置：store=$store，generation=$generation")
     }
 
     fun readWifiSettings(): Pair<RootResult, WifiServiceSettings> {

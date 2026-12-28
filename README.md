@@ -9,10 +9,10 @@ Android Root 控制应用，包名为 `com.honk.color`。App 与 Core 是两个�
 - 在线来源：[Core 最新正式 Release](https://github.com/zhongluo3543-job/honk-android/releases/latest)。
 - 导入时校验 SHA-256 与 ELF64/AArch64；通过后才部署到 `/data/adb/honk-only`。
 - 首次部署不会覆盖现有 `config.dae` 或数据库。
-- 配置先在编辑区校检，保存时自动补齐 Native API Bearer 认证和 WebRTC/STUN/TURN `block` 规则；保存后会重启 Core，并同时核验 PID、活动配置 generation、store 模式和 datapath 状态。同步失败时应按 UI 提示处理，不要把文件保存误认为流量路径已经更新。
+- 配置先在编辑区校检，保存时自动补齐 Native API Bearer 认证；App 不再自动添加或锁定 WebRTC/STUN/TURN 规则。保存后会重启 Core，并同时核验 PID、活动配置 generation、store 模式和 datapath 状态。同步失败时应按 UI 提示处理，不要把文件保存误认为流量路径已经更新。
 - Android 端 Honk 在 `native_api` 已授权写入时会自动从 file 升级为 DB 模式；App 以 Native API 的 `store.kind` 为准，停止时结合已记录的 store-kind 与 `state/honk.db` 判断。启动时若磁盘 `config.dae` 与活动 DB revision 不一致，会自动执行导入并重启，避免“文件已保存但活动配置未变化”。
 - 服务控制使用 boxctl 统一管理 Core 状态、启停与 Wi-Fi 规则；修改 Wi-Fi 规则前会停止 monitor/Core，完成 SQLite 原子替换后再恢复，避免 WAL 竞态；不修改 Android Private DNS。
-- WebRTC 防泄漏的最终边界仍在 Honk Core/eBPF 数据面；App 负责拒绝缺少 routing 的配置、强制 deny-by-default 规则并在状态页显示 datapath 健康度，无法替代 Core 侧真实包路径验证。
+- WebRTC 规则完全由用户配置或 Honk Core 决定；App 只清理旧版本自动注入的守卫与默认策略组，不改写或校验用户自定义规则，并在状态页显示 datapath 健康度。
 
 ## IPv6
 
