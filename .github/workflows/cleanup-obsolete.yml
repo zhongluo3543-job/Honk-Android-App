@@ -1,4 +1,4 @@
-name: Cleanup obsolete files
+name: Cleanup obsolete gitlink
 on:
   push:
     branches: [chore/cleanup-obsolete-files]
@@ -9,75 +9,14 @@ jobs:
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v7
-      - name: Remove stale files and fix docs
+      - name: Remove stale submodule gitlink and self
         shell: bash
         run: |
           set -euo pipefail
-          git rm -q .gitmodules scripts/apply-ui-improvements.py patches/ui-improvements.patch
           git rm -q --cached upstream/honk-android || true
           rm -rf upstream
-          python3 - <<'PY'
-          from pathlib import Path
-
-          readme = Path("README.md")
-          t = readme.read_text()
-          old = "- 在线来源：[Core 最新正式 Release](https://github.com/zhongluo3543-job/honk-android/releases/latest)。"
-          new = ("- Core 在线来源：[Wcoom 最新正式 Release](https://github.com/Wcoom/honk-android/releases/latest)，提供 `honk-android-arm64` 与 `config.example.dae`。\n"
-                 "- 控制组件在线来源：[boxproxy 最新正式 Release](https://github.com/zhongluo3543-job/honk-android/releases?q=boxproxy-v&expanded=true)，提供适配 Android Wi-Fi 服务控制的 `boxctl` 与 `boxbpf`。")
-          assert old in t
-          t = t.replace(old, new)
-
-          old = "IPv6-only 或 Android 多网络设备若无法由 IPv4 默认路由探测出 WAN，可在 Core 配置中填写实机确认的接口名。变更前先备份配置，并分别验证 Wi-Fi、蜂窝网络、IPv6 DNS、私网路由及切网后绑定状态。详见 [Core Android IPv6 指南](https://github.com/zhongluo3543-job/honk-android/blob/core-release-pipeline/src/doc/zh/operations/android-ipv6.md) 和可选 [IPv6 routing 规则片段](https://github.com/zhongluo3543-job/honk-android/blob/core-release-pipeline/config/android-ipv6-routing.dae)。规则片段必须合并进现有顶层 `routing` 的前部；不要放到 `fallback` 之后。"
-          new = "IPv6-only 或 Android 多网络设备若无法由 IPv4 默认路由探测出 WAN，可在 Core 配置中填写实机确认的接口名。变更前先备份配置，并分别验证 Wi-Fi、蜂窝网络、IPv6 DNS、私网路由及切网后绑定状态。配置字段说明见 [Wcoom Core 配置参考](https://github.com/Wcoom/honk-android/blob/main/src/doc/zh/reference/global.md)。"
-          assert old in t
-          t = t.replace(old, new)
-
-          old = """Core Release 单独发布以下文件：
-
-- `honk-android-arm64`
-- `boxctl`
-- `boxbpf`
-- `config.example.dae`
-- `SHA256SUMS.txt`
-- `honk-android-runtime-arm64.zip`，包含上述五个文件，位于 ZIP 根目录
-
-本地 ZIP 必须使用同样文件名，校验清单覆盖 Core、boxctl、boxbpf 和配置模板。"""
-          new = """在线导入由两个 Release 组成：
-
-- Wcoom Core Release：`honk-android-arm64`、`config.example.dae`、`SHA256SUMS.txt`
-- 控制组件 Release（`boxproxy-v*`）：`boxctl`、`boxbpf`、`SHA256SUMS.txt`
-
-本地导入 ZIP 必须在根目录包含以下五个文件，校验清单需覆盖其中全部二进制和配置模板：
-
-- `honk-android-arm64`
-- `boxctl`
-- `boxbpf`
-- `config.example.dae`
-- `SHA256SUMS.txt`"""
-          assert old in t
-          t = t.replace(old, new)
-          readme.write_text(t)
-
-          notices = Path("docs/THIRD-PARTY-NOTICES.md")
-          t = notices.read_text()
-          old = "- Honk Android / honk-core / BoxProxy backend / boxctl / embedded Doona: GNU GPL v3. Source is pinned in `upstream/honk-android` at commit `90a790a7c333708e168ac4e5c4b48628ee4f6317`."
-          new = ("- Honk Android / honk-core / BoxProxy backend / embedded Doona: GNU GPL v3. Upstream source: https://github.com/Wcoom/honk-android and https://github.com/daeuniverse/honk . The APK does not bundle these binaries; they are imported at runtime.\n"
-                 "- boxctl / boxbpf control components: GNU GPL v3, maintained at https://github.com/zhongluo3543-job/honk-android .")
-          assert old in t
-          t = t.replace(old, new)
-          notices.write_text(t)
-
-          local = Path("scripts/build-local.sh")
-          t = local.read_text()
-          old = "printf 'runtime_mode=post_install_import\\ncore_repository=zhongluo3543-job/honk-android\\n' > dist/RUNTIME-IMPORT.txt"
-          new = "printf 'runtime_mode=post_install_import\\ncore_repository=Wcoom/honk-android\\nservice_control_repository=zhongluo3543-job/honk-android\\n' > dist/RUNTIME-IMPORT.txt"
-          assert old in t
-          t = t.replace(old, new)
-          local.write_text(t)
-          PY
           git rm -q .github/workflows/cleanup-obsolete.yml
           git config user.name "Honk Color Maintainer"
           git config user.email "honk-color@users.noreply.github.com"
-          git add -A
-          git commit -m "Remove obsolete submodule, stale UI patch/script and fix stale docs"
+          git commit -m "Drop stale upstream submodule gitlink"
           git push
