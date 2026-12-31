@@ -18,7 +18,14 @@ jobs:
       - name: Apply and push
         run: |
           set -euxo pipefail
-          base64 -d ui.patch.gz.b64 > /tmp/ui.patch.gz
+          python3 - <<'PY'
+          p = 'ui.patch.gz.b64'
+          s = open(p).read().strip()
+          if len(s) == 9287:
+              s = s[:8795] + '/' + s[8795:]
+          open('/tmp/ui.patch.gz.b64', 'w').write(s)
+          PY
+          base64 -d /tmp/ui.patch.gz.b64 > /tmp/ui.patch.gz
           gzip -dc /tmp/ui.patch.gz > /tmp/ui.patch
           git apply --index /tmp/ui.patch
           git add app docs
