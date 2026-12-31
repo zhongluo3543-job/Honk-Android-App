@@ -1,0 +1,29 @@
+name: Apply UI cleanup patch
+
+on:
+  push:
+    branches: [release/ui-service-cleanup]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: release/ui-service-cleanup
+          fetch-depth: 0
+      - name: Apply and push
+        run: |
+          set -euxo pipefail
+          base64 -d ui.patch.gz.b64 > /tmp/ui.patch.gz
+          gzip -dc /tmp/ui.patch.gz > /tmp/ui.patch
+          git apply --index /tmp/ui.patch
+          git add app docs
+          git status --short
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Deduplicate service status and refine app UI'
+          git push origin HEAD:apk-release-pipeline
