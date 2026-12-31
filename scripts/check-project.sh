@@ -15,6 +15,16 @@ for path in \
   app/src/main/java/com/honk/color/ui/ServiceScreen.kt \
   app/src/main/java/com/honk/color/ui/ConfigScreen.kt \
   app/src/main/java/com/honk/color/ui/LogsScreen.kt \
+  app/src/main/java/com/honk/color/ui/DiagnosticsScreen.kt \
+  app/src/main/java/com/honk/color/ClashApi.kt \
+  app/src/main/java/com/honk/color/Ipv6Guard.kt \
+  app/src/main/java/com/honk/color/EnvironmentDoctor.kt \
+  app/src/main/java/com/honk/color/ConfigHistory.kt \
+  app/src/main/java/com/honk/color/WifiRules.kt \
+  app/src/main/java/com/honk/color/HonkTileService.kt \
+  app/src/main/java/com/honk/color/StatusNotificationService.kt \
+  app/src/main/res/xml/shortcuts.xml \
+  app/src/main/res/drawable/ic_honk_status.xml \
   app/src/main/java/com/honk/color/RuntimeImportManager.kt \
   app/src/main/java/com/honk/color/RootRuntime.kt \
   app/src/main/java/com/honk/color/TrafficMonitor.kt \
@@ -88,6 +98,27 @@ grep -Fq 'softprops/action-gh-release' .github/workflows/android.yml
 ! grep -Eq 'git push|git commit|ref: apk-release-pipeline' .github/workflows/android.yml
 ! grep -Eq 'fetch-runtime.sh|Core Release runtime|submodules: recursive|build-runtime.sh' .github/workflows/android.yml
 ! grep -Eq 'fetch-runtime.sh|runtime/honk-core|runtime/boxctl|runtime/boxbpf' scripts/verify-apk.sh
+grep -Fq 'runs-on: ubuntu-latest' .github/workflows/android.yml
+! grep -Fq 'runs-on: self-hosted' .github/workflows/android.yml
+grep -Fq 'fun latestTags' app/src/main/java/com/honk/color/RuntimeImportManager.kt
+grep -Fq 'fun select(' app/src/main/java/com/honk/color/ClashApi.kt
+grep -Fq 'fun delayTest(' app/src/main/java/com/honk/color/ClashApi.kt
+grep -Fq 'fun statusSelectedChain' app/src/main/java/com/honk/color/EnvironmentDoctor.kt
+grep -Fq 'fun setEnabled(' app/src/main/java/com/honk/color/Ipv6Guard.kt
+grep -Fq 'object ConfigHistory' app/src/main/java/com/honk/color/ConfigHistory.kt
+grep -Fq 'object ConfigDiff' app/src/main/java/com/honk/color/ConfigHistory.kt
+grep -Fq 'object WifiRuleMatcher' app/src/main/java/com/honk/color/WifiRules.kt
+grep -Fq 'class HonkTileService' app/src/main/java/com/honk/color/HonkTileService.kt
+grep -Fq 'class StatusNotificationService' app/src/main/java/com/honk/color/StatusNotificationService.kt
+grep -Fq 'BIND_QUICK_SETTINGS_TILE' app/src/main/AndroidManifest.xml
+grep -Fq 'android.app.shortcuts' app/src/main/AndroidManifest.xml
+grep -Fq 'POST_NOTIFICATIONS' app/src/main/AndroidManifest.xml
+grep -Fq 'private fun CodeEditor' app/src/main/java/com/honk/color/ui/ConfigScreen.kt
+grep -Fq 'LOG_LEVELS' app/src/main/java/com/honk/color/ui/LogsScreen.kt
+grep -Fq 'WifiRuleMatcher.evaluate' app/src/main/java/com/honk/color/ui/ServiceScreen.kt
+grep -Fq 'DiagnosticsScreen(' app/src/main/java/com/honk/color/MainActivity.kt
+grep -Fq 'CodeEditor(' app/src/main/java/com/honk/color/ui/ConfigScreen.kt
+grep -Fq 'ConfigHistory.record' app/src/main/java/com/honk/color/MainActivity.kt
 bash -n scripts/check-project.sh scripts/verify-apk.sh scripts/build-local.sh
 python3 -m py_compile scripts/apply-android17-ui.py
 git diff --check

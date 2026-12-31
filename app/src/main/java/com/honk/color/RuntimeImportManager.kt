@@ -76,6 +76,13 @@ object RuntimeImportManager {
         }
     }
 
+    /** Returns (Core tag, Wi-Fi control component tag) of the latest stable releases. */
+    fun latestTags(): Pair<String, String> {
+        val core = latestStableRelease(CORE_REPO, "Wcoom Core")
+        val control = latestControlRelease(CONTROL_REPO)
+        return core.optString("tag_name") to control.optString("tag_name")
+    }
+
     private fun latestStableRelease(repository: String, label: String): JSONObject {
         val api = URL("https://api.github.com/repos/$repository/releases/latest")
         val connection = (api.openConnection() as HttpURLConnection).apply {

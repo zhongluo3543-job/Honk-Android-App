@@ -1,8 +1,14 @@
 package com.honk.color
 
+import android.Manifest
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.service.quicksettings.TileService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -13,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wifi
@@ -39,8 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.honk.color.service.HonkServiceController
 import com.honk.color.ui.ConfigScreen
+import com.honk.color.ui.DiagnosticsScreen
 import com.honk.color.ui.HomeScreen
 import com.honk.color.ui.HonkTheme
 import com.honk.color.ui.LogsScreen
@@ -52,16 +61,41 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private val actionState = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         RootRuntime.attach(this)
-        setContent { HonkApp() }
+        captureAction(intent)
+        setContent { HonkApp(actionState) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureAction(intent)
+    }
+
+    private fun captureAction(intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action.startsWith("com.honk.color.action.")) {
+            actionState.value = action
+        }
+    }
+}
+
+private fun requestTileRefresh(context: Context) {
+    runCatching {
+        TileService.requestListeningState(
+            context,
+            ComponentName(context, HonkTileService::class.java)
+        )
     }
 }
 
 @Composable
-private fun HonkApp() {
+private fun HonkApp(actionState: androidx.compose.runtime.MutableState<String?>) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var statusRaw by remember { mutableStateOf("") }
     var initializing by remember { mutableStateOf(true) }
@@ -78,6 +112,7 @@ private fun HonkApp() {
     var savingConfig by remember { mutableStateOf(false) }
     var logs by remember { mutableStateOf("") }
     var logsLoading by remember { mutableStateOf(false) }
+    var logsPaused by rememberSaveable { mutableStateOf(false) }
     var logSource by rememberSaveable { mutableStateOf("all") }
     var wifiSettings by remember { mutableStateOf(WifiServiceSettings()) }
     var savedWifiSettings by remember { mutableStateOf(WifiServiceSettings()) }
@@ -96,6 +131,28 @@ private fun HonkApp() {
     var discardAction by rememberSaveable { mutableStateOf("load") }
     var message by remember { mutableStateOf("") }
     var messageNonce by remember { mutableIntStateOf(0) }
+
+    // New capability states
+    var guardStatus by remember {
+        mutableStateOf(Ipv6GuardStatus(false, emptyList(), false, emptyList(), true))
+    }
+    var guardBusy by remember { mutableStateOf(false) }
+    var clashSnapshot by remember { mutableStateOf<ClashApi.Snapshot?>(null) }
+    var clashError by remember { mutableStateOf<String?>(null) }
+    var clashBusy by remember { mutableStateOf(false) }
+    var testingNode by remember { mutableStateOf<String?>(null) }
+    var doctorReport by remember { mutableStateOf<DoctorReport?>(null) }
+    var doctorBusy by remember { mutableStateOf(false) }
+    var doctorError by remember { mutableStateOf<String?>(null) }
+    var latestTags by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var historyEntries by remember { mutableStateOf<List<ConfigHistory.Entry>>(emptyList()) }
+    var recentEvents by remember { mutableStateOf<List<ServiceEvent>>(emptyList()) }
+    var notificationEnabled by remember { mutableStateOf(false) }
+    var notificationBusy by remember { mutableStateOf(false) }
+    var handledAction by remember { mutableStateOf<String?>(null) }
+
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -128,6 +185,77 @@ private fun HonkApp() {
         statusRaw = withContext(Dispatchers.IO) { HonkServiceController.status().output }
     }
 
+    suspend fun refreshGuard() {
+        guardStatus = withContext(Dispatchers.IO) { Ipv6Guard.read() }
+    }
+
+    suspend fun refreshEvents() {
+        recentEvents = withContext(Dispatchers.IO) { ServiceEventLog.readRecent(6) }
+    }
+
+    suspend fun refreshClash() {
+        val cfg = trafficConfig.ifBlank { savedConfig }
+        if (cfg.isBlank()) {
+            clashError = "尚未读取配置"
+            clashSnapshot = null
+            return
+        }
+        clashBusy = true
+        try {
+            val result = withContext(Dispatchers.IO) { ClashApi.fetchSnapshot(cfg) }
+            result.onSuccess {
+                clashSnapshot = it
+                clashError = null
+            }.onFailure {
+                clashError = it.message ?: "Clash API 暂不可用"
+                clashSnapshot = null
+            }
+        } finally {
+            clashBusy = false
+        }
+    }
+
+    suspend fun refreshDoctor() {
+        doctorBusy = true
+        try {
+            if (trafficConfig.isBlank() && savedConfig.isBlank()) {
+                val loaded = withContext(Dispatchers.IO) { HonkServiceController.readConfig() }
+                if (loaded.ok) {
+                    savedConfig = loaded.output
+                    trafficConfig = loaded.output
+                    if (!configDirty) config = loaded.output
+                }
+            }
+            val currentStatus = StatusParser.parse(statusRaw)
+            val guard = withContext(Dispatchers.IO) { Ipv6Guard.read() }
+            guardStatus = guard
+            val cfg = trafficConfig.ifBlank { savedConfig }
+            var clash = clashSnapshot
+            if (clash == null && cfg.isNotBlank()) {
+                val result = withContext(Dispatchers.IO) { ClashApi.fetchSnapshot(cfg) }
+                result.onSuccess {
+                    clash = it
+                    clashSnapshot = it
+                    clashError = null
+                }.onFailure {
+                    clashError = it.message ?: "Clash API 暂不可用"
+                }
+            }
+            doctorReport = withContext(Dispatchers.IO) {
+                EnvironmentDoctor.inspect(context, currentStatus, guard, clash, validation)
+            }
+            doctorError = null
+        } catch (error: Exception) {
+            doctorError = "诊断失败：" + (error.message ?: "unknown")
+        } finally {
+            doctorBusy = false
+        }
+    }
+
+    fun refreshHistory() {
+        historyEntries = ConfigHistory.list(context)
+    }
+
     suspend fun refreshConfigFromDisk() {
         val loaded = withContext(Dispatchers.IO) { HonkServiceController.readConfig() }
         if (loaded.ok) {
@@ -156,6 +284,59 @@ private fun HonkApp() {
             validation = "已重新读取"
         }
         refreshWifiFromDisk()
+        refreshGuard()
+        refreshClash()
+        refreshEvents()
+    }
+
+    fun setNotification(enabled: Boolean) {
+        val prefs = context.getSharedPreferences(StatusNotificationService.PREFS, Context.MODE_PRIVATE)
+        if (enabled) {
+            val started = runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, StatusNotificationService::class.java)
+                )
+            }.isSuccess
+            if (started) {
+                prefs.edit().putBoolean(StatusNotificationService.KEY_ENABLED, true).apply()
+                notificationEnabled = true
+                notify("已开启常驻状态通知")
+            } else {
+                notify("无法启动状态通知服务")
+            }
+        } else {
+            prefs.edit().putBoolean(StatusNotificationService.KEY_ENABLED, false).apply()
+            context.stopService(Intent(context, StatusNotificationService::class.java))
+            notificationEnabled = false
+            notify("已关闭常驻状态通知")
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            setNotification(true)
+        } else {
+            notify("未授予通知权限，无法显示常驻状态通知")
+            notificationEnabled = false
+        }
+    }
+
+    fun toggleNotification(enabled: Boolean) {
+        if (!enabled) {
+            setNotification(false)
+            return
+        }
+        val needsPermission = Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        if (needsPermission) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            setNotification(true)
+        }
     }
 
     val importConfigLauncher = rememberLauncherForActivityResult(
@@ -243,6 +424,24 @@ private fun HonkApp() {
         }
     }
 
+    val exportLogsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(logs.toByteArray(Charsets.UTF_8)) }
+                            ?: error("无法写入目标文件")
+                    }
+                    notify("日志已导出")
+                } catch (error: Exception) {
+                    notify("日志导出失败：" + (error.message ?: "unknown"))
+                }
+            }
+        }
+    }
+
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri: Uri? ->
@@ -296,6 +495,14 @@ private fun HonkApp() {
             refreshing = true
             try {
                 refreshStatus()
+                if (tab == 0) {
+                    refreshClash()
+                    refreshGuard()
+                }
+                if (tab == 4) {
+                    refreshEvents()
+                    refreshDoctor()
+                }
             } finally {
                 refreshing = false
             }
@@ -310,6 +517,8 @@ private fun HonkApp() {
                 notify(result.output)
                 refreshStatus()
                 refreshConfigFromDisk()
+                refreshClash()
+                requestTileRefresh(context)
             } finally {
                 coreBusy = false
             }
@@ -323,6 +532,8 @@ private fun HonkApp() {
                 val result = withContext(Dispatchers.IO) { HonkServiceController.stop() }
                 notify(result.output)
                 refreshStatus()
+                refreshClash()
+                requestTileRefresh(context)
             } finally {
                 coreBusy = false
             }
@@ -337,6 +548,8 @@ private fun HonkApp() {
                 notify(result.output)
                 refreshStatus()
                 refreshConfigFromDisk()
+                refreshClash()
+                requestTileRefresh(context)
             } finally {
                 coreBusy = false
             }
@@ -352,6 +565,7 @@ private fun HonkApp() {
                 if (saved.ok) {
                     savedWifiSettings = wifiSettings
                     refreshStatus()
+                    refreshEvents()
                 }
             } finally {
                 wifiSaving = false
@@ -376,9 +590,13 @@ private fun HonkApp() {
         scope.launch {
             savingConfig = true
             try {
+                val previousSaved = savedConfig
                 val result = withContext(Dispatchers.IO) { HonkServiceController.saveConfig(config) }
                 notify(result.output)
                 if (result.ok) {
+                    if (previousSaved.isNotBlank() && previousSaved != config) {
+                        withContext(Dispatchers.IO) { ConfigHistory.record(context, previousSaved) }
+                    }
                     val actual = withContext(Dispatchers.IO) { HonkServiceController.readConfig() }
                     if (actual.ok) {
                         config = actual.output
@@ -386,7 +604,9 @@ private fun HonkApp() {
                         trafficConfig = actual.output
                         configDirty = false
                     }
+                    refreshHistory()
                     refreshStatus()
+                    refreshClash()
                     validation = if (result.output.contains("Core 当前未运行")) {
                         "校检通过 · 配置已保存；Core 未运行"
                     } else "校检通过 · 已保存并应用"
@@ -400,6 +620,20 @@ private fun HonkApp() {
             } finally {
                 savingConfig = false
             }
+        }
+    }
+
+    // Shortcut actions from app icon, Quick Settings tile companions etc.
+    LaunchedEffect(actionState.value, initializing) {
+        val action = actionState.value ?: return@LaunchedEffect
+        if (initializing || action == handledAction) return@LaunchedEffect
+        handledAction = action
+        actionState.value = null
+        when (action) {
+            "com.honk.color.action.START" -> startCore()
+            "com.honk.color.action.STOP" -> stopCore()
+            "com.honk.color.action.RESTART" -> restartCore()
+            "com.honk.color.action.OPEN_CONFIG" -> tab = 2
         }
     }
 
@@ -437,6 +671,28 @@ private fun HonkApp() {
         savedWifiSettings = wifi.second
         if (!wifi.first.ok) notify(wifi.first.output)
         if (!installed.ok) notify(installed.output)
+        refreshHistory()
+        refreshGuard()
+        refreshEvents()
+        if (savedConfig.isNotBlank()) refreshClash()
+        refreshDoctor()
+        val prefs = context.getSharedPreferences(StatusNotificationService.PREFS, Context.MODE_PRIVATE)
+        val wantNotification = prefs.getBoolean(StatusNotificationService.KEY_ENABLED, false)
+        val canNotify = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (wantNotification && canNotify) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, StatusNotificationService::class.java)
+                )
+            }
+            notificationEnabled = true
+        } else if (wantNotification) {
+            prefs.edit().putBoolean(StatusNotificationService.KEY_ENABLED, false).apply()
+        }
+        requestTileRefresh(context)
         initializing = false
     }
 
@@ -447,23 +703,51 @@ private fun HonkApp() {
     }
 
     LaunchedEffect(tab, runtimeReady) {
-        if (runtimeReady && tab == 0) {
-            while (true) {
-                try {
-                    refreshStatus()
-                } catch (error: Exception) {
-                    statusRaw = "状态读取失败：" + (error.message ?: "unknown")
+        if (!runtimeReady) return@LaunchedEffect
+        while (true) {
+            try {
+                refreshStatus()
+                when (tab) {
+                    0 -> {
+                        refreshGuard()
+                        refreshClash()
+                    }
+                    1 -> refreshEvents()
+                    2 -> if (doctorReport == null) refreshDoctor()
+                    4 -> {
+                        refreshGuard()
+                        refreshClash()
+                        refreshEvents()
+                        refreshDoctor()
+                    }
                 }
-                delay(10_000)
+            } catch (error: Exception) {
+                statusRaw = "状态读取失败：" + (error.message ?: "unknown")
             }
+            delay(
+                when (tab) {
+                    0 -> 5000
+                    1 -> 8000
+                    4 -> 10000
+                    else -> 10000
+                }
+            )
         }
     }
 
-    LaunchedEffect(tab, logSource) {
-        if (tab == 3) {
-            logsLoading = true
-            logs = withContext(Dispatchers.IO) { HonkServiceController.readLogs(logSource).output }
-            logsLoading = false
+    LaunchedEffect(tab, logSource, logsPaused) {
+        if (tab != 3) return@LaunchedEffect
+        if (logs.isBlank()) logsLoading = true
+        logs = withContext(Dispatchers.IO) { HonkServiceController.readLogs(logSource).output }
+        logsLoading = false
+        if (logsPaused) return@LaunchedEffect
+        while (true) {
+            delay(2000)
+            try {
+                logs = withContext(Dispatchers.IO) { HonkServiceController.readLogs(logSource).output }
+            } catch (_: Exception) {
+                // Keep the last visible log on transient read errors.
+            }
         }
     }
 
@@ -522,6 +806,12 @@ private fun HonkApp() {
                         icon = { Icon(Icons.Rounded.Terminal, null) },
                         label = { Text("日志", fontSize = 11.sp) }
                     )
+                    NavigationBarItem(
+                        selected = tab == 4,
+                        onClick = { tab = 4 },
+                        icon = { Icon(Icons.Rounded.Security, null) },
+                        label = { Text("检测", fontSize = 11.sp) }
+                    )
                 }
             }
         ) { padding ->
@@ -536,16 +826,88 @@ private fun HonkApp() {
                     uploadRate = uploadRate,
                     downloadRate = downloadRate,
                     trafficSamples = trafficSamples,
+                    guard = guardStatus,
+                    guardBusy = guardBusy,
+                    clash = clashSnapshot,
+                    clashError = clashError,
+                    clashBusy = clashBusy,
+                    testingNode = testingNode,
+                    notificationEnabled = notificationEnabled,
+                    notificationBusy = notificationBusy,
                     onRefresh = { refreshStatusManually() },
                     onStart = { startCore() },
                     onStop = { showStopConfirmation = true },
-                    onRestart = { showRestartConfirmation = true }
+                    onRestart = { showRestartConfirmation = true },
+                    onToggleGuard = { enabled ->
+                        scope.launch {
+                            guardBusy = true
+                            try {
+                                val result = withContext(Dispatchers.IO) { Ipv6Guard.setEnabled(enabled) }
+                                notify(result.output)
+                                if (result.ok) {
+                                    delay(6000)
+                                    refreshGuard()
+                                    refreshStatus()
+                                }
+                            } finally {
+                                guardBusy = false
+                            }
+                        }
+                    },
+                    onRefreshClash = { scope.launch { refreshClash() } },
+                    onSelectNode = { group, node ->
+                        scope.launch {
+                            val cfg = trafficConfig.ifBlank { savedConfig }
+                            if (cfg.isBlank()) {
+                                notify("尚未读取配置，无法切换节点")
+                            } else {
+                                clashBusy = true
+                                try {
+                                    val result = withContext(Dispatchers.IO) { ClashApi.select(cfg, group, node) }
+                                    result.onSuccess {
+                                        notify("已将 $group 切换到 $node")
+                                        refreshClash()
+                                    }.onFailure {
+                                        notify(it.message ?: "节点切换失败")
+                                    }
+                                } finally {
+                                    clashBusy = false
+                                }
+                            }
+                        }
+                    },
+                    onTestDelay = { node ->
+                        scope.launch {
+                            val cfg = trafficConfig.ifBlank { savedConfig }
+                            if (cfg.isBlank()) {
+                                notify("尚未读取配置，无法测速")
+                            } else {
+                                testingNode = node
+                                try {
+                                    val result = withContext(Dispatchers.IO) { ClashApi.delayTest(cfg, node) }
+                                    result.onSuccess {
+                                        notify("$node：$it ms")
+                                        refreshClash()
+                                    }.onFailure {
+                                        notify("$node 测速失败：" + (it.message ?: "unknown"))
+                                    }
+                                } finally {
+                                    testingNode = null
+                                }
+                            }
+                        }
+                    },
+                    onToggleNotification = { toggleNotification(it) },
+                    onOpenDiagnostics = { tab = 4 },
+                    onOpenConfig = { tab = 2 }
                 )
                 1 -> ServiceScreen(
                     modifier = Modifier.padding(padding),
                     settings = wifiSettings,
                     savedSettings = savedWifiSettings,
                     saving = wifiSaving,
+                    wifi = status.wifi,
+                    recentEvents = recentEvents,
                     onChange = { wifiSettings = it },
                     onDiscard = { wifiSettings = savedWifiSettings },
                     onSave = { saveWifiSettings() }
@@ -553,6 +915,7 @@ private fun HonkApp() {
                 2 -> ConfigScreen(
                     modifier = Modifier.padding(padding),
                     config = config,
+                    savedConfig = savedConfig,
                     validation = validation,
                     validating = validating,
                     saving = savingConfig,
@@ -562,6 +925,11 @@ private fun HonkApp() {
                     runtimeBusy = runtimeBusy,
                     backupBusy = backupBusy,
                     showPostUpdateImport = showPostUpdateImport,
+                    history = historyEntries,
+                    versions = doctorReport?.versions,
+                    latestTags = latestTags,
+                    updateChecking = updateChecking,
+                    updateError = updateError,
                     onBackup = { exportBackupLauncher.launch("honk-backup.zip") },
                     onRestore = {
                         if (configDirty) {
@@ -615,13 +983,47 @@ private fun HonkApp() {
                         validation = "已撤销未保存的修改"
                     },
                     onValidate = { validateConfig() },
-                    onSave = { saveConfig() }
+                    onSave = { saveConfig() },
+                    onHistoryLoad = { name ->
+                        val text = ConfigHistory.read(context, name)
+                        if (text == null) {
+                            notify("无法读取所选历史版本")
+                        } else {
+                            config = text
+                            configDirty = text != savedConfig
+                            validation = "已载入历史版本，尚未校检"
+                            notify("历史版本已载入编辑区，校检并保存后生效")
+                        }
+                    },
+                    onHistoryDelete = { name ->
+                        ConfigHistory.delete(context, name)
+                        refreshHistory()
+                        notify("已删除历史版本")
+                    },
+                    onRefreshHistory = { refreshHistory() },
+                    onCheckUpdates = {
+                        scope.launch {
+                            updateChecking = true
+                            updateError = null
+                            try {
+                                val tags = withContext(Dispatchers.IO) { RuntimeImportManager.latestTags() }
+                                latestTags = tags
+                                notify("最新稳定版：Core ${tags.first} · boxctl ${tags.second}")
+                            } catch (error: Exception) {
+                                updateError = "检查更新失败：" + (error.message ?: "unknown")
+                            } finally {
+                                updateChecking = false
+                            }
+                        }
+                    }
                 )
-                else -> LogsScreen(
+                3 -> LogsScreen(
                     modifier = Modifier.padding(padding),
                     logs = logs,
                     source = logSource,
                     loading = logsLoading,
+                    paused = logsPaused,
+                    onPausedChange = { logsPaused = it },
                     onSourceChange = { logSource = it },
                     onRefresh = {
                         scope.launch {
@@ -633,7 +1035,47 @@ private fun HonkApp() {
                             }
                         }
                     },
-                    onCopied = { notify("日志已复制到剪贴板") }
+                    onCopied = { notify("日志已复制到剪贴板") },
+                    onExport = { exportLogsLauncher.launch("honk-logs.txt") }
+                )
+                else -> DiagnosticsScreen(
+                    modifier = Modifier.padding(padding),
+                    report = doctorReport,
+                    busy = doctorBusy,
+                    error = doctorError,
+                    latestTags = latestTags,
+                    updateChecking = updateChecking,
+                    updateError = updateError,
+                    runtimeBusy = runtimeBusy,
+                    onRefresh = {
+                        scope.launch {
+                            refreshStatus()
+                            refreshGuard()
+                            refreshEvents()
+                            refreshDoctor()
+                        }
+                    },
+                    onOnlineImport = { importLatestRuntime() },
+                    onStart = { startCore() },
+                    onStop = { showStopConfirmation = true },
+                    onRestart = { showRestartConfirmation = true },
+                    onConfig = { tab = 2 },
+                    onLogs = { tab = 3 },
+                    onCheckUpdates = {
+                        scope.launch {
+                            updateChecking = true
+                            updateError = null
+                            try {
+                                val tags = withContext(Dispatchers.IO) { RuntimeImportManager.latestTags() }
+                                latestTags = tags
+                                notify("最新稳定版：Core ${tags.first} · boxctl ${tags.second}")
+                            } catch (error: Exception) {
+                                updateError = "检查更新失败：" + (error.message ?: "unknown")
+                            } finally {
+                                updateChecking = false
+                            }
+                        }
+                    }
                 )
             }
         }
@@ -718,7 +1160,9 @@ private fun HonkApp() {
                                     savedWifiSettings = backup.wifi
                                     configDirty = false
                                     validation = "备份恢复完成"
+                                    refreshHistory()
                                     refreshStatus()
+                                    refreshClash()
                                     notify("配置和 Wi-Fi 规则已恢复；Honk Core 未自动重启")
                                 } catch (error: Exception) {
                                     notify("恢复未完全完成：" + (error.message ?: "unknown"))

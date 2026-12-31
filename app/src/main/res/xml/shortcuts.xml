@@ -1,0 +1,42 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="start"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_start"
+        android:shortcutLongLabel="@string/shortcut_start">
+        <intent
+            android:action="com.honk.color.action.START"
+            android:targetPackage="com.honk.color"
+            android:targetClass="com.honk.color.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="stop"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_stop"
+        android:shortcutLongLabel="@string/shortcut_stop">
+        <intent
+            android:action="com.honk.color.action.STOP"
+            android:targetPackage="com.honk.color"
+            android:targetClass="com.honk.color.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="restart"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_restart"
+        android:shortcutLongLabel="@string/shortcut_restart">
+        <intent
+            android:action="com.honk.color.action.RESTART"
+            android:targetPackage="com.honk.color"
+            android:targetClass="com.honk.color.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="config"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_config"
+        android:shortcutLongLabel="@string/shortcut_config">
+        <intent
+            android:action="com.honk.color.action.OPEN_CONFIG"
+            android:targetPackage="com.honk.color"
+            android:targetClass="com.honk.color.MainActivity" />
+    </shortcut>
+</shortcuts>

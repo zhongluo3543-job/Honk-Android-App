@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Honk</string>
+    <string name="shortcut_start">启动服务</string>
+    <string name="shortcut_stop">停止服务</string>
+    <string name="shortcut_restart">重启服务</string>
+    <string name="shortcut_config">打开配置</string>
+</resources>

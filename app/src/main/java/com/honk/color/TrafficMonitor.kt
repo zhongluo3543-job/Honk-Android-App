@@ -90,18 +90,7 @@ object TrafficMonitor {
     }
 
     private fun parseEndpoint(config: String): Endpoint? {
-        val block = Regex("""(?s)clash_api\s*\{(.*?)\}""")
-            .find(config)?.groupValues?.get(1) ?: return null
-        val address = Regex("""(?m)^\s*external_controller\s*:\s*['"]?([^'"\s#]+)""")
-            .find(block)?.groupValues?.get(1)?.trim() ?: return null
-        val separator = address.lastIndexOf(':')
-        if (separator <= 0 || separator == address.lastIndex) return null
-        val host = address.substring(0, separator).trim().removePrefix("[").removeSuffix("]")
-        val port = address.substring(separator + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-        if (host !in setOf("127.0.0.1", "localhost", "::1")) return null
-        val urlHost = if (host.contains(':')) "[$host]" else host
-        val secret = Regex("""(?m)^\s*secret\s*:\s*['"]?([^'"\s#]*)""")
-            .find(block)?.groupValues?.get(1).orEmpty()
-        return Endpoint("http://$urlHost:$port/traffic", secret)
+        val endpoint = ClashApi.parseEndpoint(config) ?: return null
+        return Endpoint(endpoint.base + "/traffic", endpoint.secret)
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,18 +23,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,11 +48,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,10 +67,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.honk.color.ClashApi
 import com.honk.color.CoreState
 import com.honk.color.CoreStatus
+import com.honk.color.EnvironmentDoctor
+import com.honk.color.Ipv6GuardStatus
 import com.honk.color.StatusParser
 import com.honk.color.TrafficPoint
 
@@ -78,12 +90,29 @@ fun HomeScreen(
     uploadRate: Long,
     downloadRate: Long,
     trafficSamples: List<TrafficPoint>,
+    guard: Ipv6GuardStatus,
+    guardBusy: Boolean,
+    clash: ClashApi.Snapshot?,
+    clashError: String?,
+    clashBusy: Boolean,
+    testingNode: String?,
+    notificationEnabled: Boolean,
+    notificationBusy: Boolean,
     onRefresh: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
-    onRestart: () -> Unit
+    onRestart: () -> Unit,
+    onToggleGuard: (Boolean) -> Unit,
+    onRefreshClash: () -> Unit,
+    onSelectNode: (String, String) -> Unit,
+    onTestDelay: (String) -> Unit,
+    onToggleNotification: (Boolean) -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onOpenConfig: () -> Unit
 ) {
     var detailsExpanded by rememberSaveable { mutableStateOf(false) }
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    var pickerGroup by rememberSaveable { mutableStateOf<String?>(null) }
     val palette = LocalHonkPalette.current
     val running = status.isRunning
     val accent = when {
@@ -113,6 +142,24 @@ fun HomeScreen(
         status.state == CoreState.STOPPED -> "启动后由 Honk Core 接管 TCP/UDP 流量"
         status.state == CoreState.FAILED -> "请检查 Root 授权与运行环境"
         else -> "等待 Honk Core 响应"
+    }
+    val currentChain = remember(clash) { clash?.let { EnvironmentDoctor.statusSelectedChain(it) }.orEmpty() }
+    val chainNodes = remember(currentChain) { currentChain.split("→").map { it.trim() }.filter { it.isNotEmpty() } }
+    val selectedNode = chainNodes.lastOrNull { name -> clash?.nodes?.any { it.name == name } == true }
+    val selectedDelay = clash?.nodes?.firstOrNull { it.name == selectedNode }?.delay
+
+    if (pickerOpen) {
+        NodePickerDialog(
+            snapshot = clash,
+            error = clashError,
+            busy = clashBusy,
+            testingNode = testingNode,
+            initialGroup = pickerGroup,
+            onSelect = { group, node -> onSelectNode(group, node) },
+            onTest = { onTestDelay(it) },
+            onRefresh = onRefreshClash,
+            onDismiss = { pickerOpen = false; pickerGroup = null }
+        )
     }
 
     Column(
@@ -295,6 +342,194 @@ fun HomeScreen(
             }
         }
 
+        // IPv6 / WebRTC protection card
+        HonkCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(
+                    icon = Icons.Rounded.Shield,
+                    tint = if (guard.active) palette.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                    background = if (guard.active) palette.successContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    size = 42.dp,
+                    iconSize = 21.dp
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "IPv6 WebRTC 防护",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "隐藏浏览器可见的运营商公网 IPv6",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp
+                    )
+                }
+                if (guardBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else {
+                    Switch(
+                        checked = guard.markerEnabled,
+                        onCheckedChange = onToggleGuard,
+                        enabled = !guardBusy
+                    )
+                }
+            }
+
+            val guardBadgeText = when {
+                !guard.markerEnabled -> "未开启"
+                guard.interfaces.isEmpty() -> "正在应用…"
+                !guard.safe -> "异常"
+                guard.nat66Ready -> "ULA + NAT66"
+                else -> "仅 ULA 回退"
+            }
+            val guardBadgeColor = when {
+                !guard.markerEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                guard.active && guard.safe && guard.nat66Ready -> palette.success
+                guard.active && guard.safe -> palette.warning
+                else -> palette.danger
+            }
+            val guardBadgeContainer = when {
+                !guard.markerEnabled -> MaterialTheme.colorScheme.surfaceVariant
+                guard.active && guard.safe && guard.nat66Ready -> palette.successContainer
+                guard.active && guard.safe -> palette.warningContainer
+                else -> palette.dangerContainer
+            }
+
+            if (guard.markerEnabled) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusBadge(guardBadgeText, guardBadgeColor, guardBadgeContainer)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (guard.nat66Ready) "原生 IPv6 直连与代理可用" else "NAT66 未加载，国内 IPv6 直连暂不可用",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
+                    )
+                }
+                if (guard.interfaces.isEmpty()) {
+                    Text(
+                        "已写入启用标记，boxctl 监控将在数秒内应用到当前数据接口。",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    guard.interfaces.take(3).forEach { iface ->
+                        DetailRow(
+                            iface.name,
+                            buildString {
+                                append(iface.ula ?: "ULA 未就绪")
+                                if (iface.hasPublicIpv6) append(" · 仍有公网 IPv6")
+                                if (iface.proxyNdp) append(" · proxy NDP")
+                            }
+                        )
+                    }
+                }
+                TextButton(onClick = onOpenDiagnostics) {
+                    Text("查看详细诊断", fontSize = 12.sp)
+                }
+            } else {
+                Text(
+                    "开启后物理接口只保留 ULA，NAT66 在 WAN 出入口还原原生 IPv6 流量，不创建虚拟网卡。",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                InfoBanner(
+                    text = "未开启时，浏览器可能通过 ICE host 候选直接暴露运营商公网 IPv6。",
+                    icon = Icons.Rounded.ErrorOutline,
+                    contentColor = palette.warning,
+                    containerColor = palette.warningContainer,
+                    padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
+
+        // Nodes & policy groups card
+        HonkCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(
+                    icon = Icons.Rounded.Bolt,
+                    tint = MaterialTheme.colorScheme.primary,
+                    background = MaterialTheme.colorScheme.primaryContainer,
+                    size = 42.dp,
+                    iconSize = 21.dp
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "节点与策略",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "通过本机 Clash API 实时切换，不修改配置",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp
+                    )
+                }
+                if (clashBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    IconButton(onClick = onRefreshClash) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新节点")
+                    }
+                }
+            }
+            if (clash == null) {
+                Text(
+                    clashError?.takeIf { it.isNotBlank() } ?: "Core 未运行或 Clash API 暂不可用",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                DetailRow("当前策略", currentChain.ifBlank { "未知" })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "出口延迟",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(92.dp)
+                    )
+                    val delayText = when {
+                        selectedDelay != null && selectedDelay > 0 -> "$selectedDelay ms"
+                        selectedNode != null -> "尚未测速"
+                        else -> "未知"
+                    }
+                    Text(delayText, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = { pickerOpen = true },
+                        enabled = !clashBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("切换节点", fontSize = 12.sp)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "连接数",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(92.dp)
+                    )
+                    Text(
+                        clash.connections?.let { "${it.count} 条活动连接" } ?: "未知",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
         HonkCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -344,8 +579,203 @@ fun HomeScreen(
                 Text("本机 Clash API · 1 秒刷新", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+
+        HonkCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(
+                    icon = Icons.Rounded.Notifications,
+                    tint = if (notificationEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    background = if (notificationEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    size = 40.dp,
+                    iconSize = 20.dp
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "常驻状态通知",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "在通知栏显示 Core 状态与当前节点（每 15 秒更新）",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp
+                    )
+                }
+                if (notificationBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Switch(
+                        checked = notificationEnabled,
+                        onCheckedChange = onToggleNotification,
+                        enabled = !notificationBusy
+                    )
+                }
+            }
+            Text(
+                "另有快捷设置磁贴与长按图标快捷方式可快速启停服务。诊断与环境检查在“检测”页。",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(onClick = onOpenConfig) {
+                Text("打开配置", fontSize = 12.sp)
+            }
+        }
         Spacer(Modifier.height(6.dp))
     }
+}
+
+@Composable
+private fun NodePickerDialog(
+    snapshot: ClashApi.Snapshot?,
+    error: String?,
+    busy: Boolean,
+    testingNode: String?,
+    initialGroup: String?,
+    onSelect: (String, String) -> Unit,
+    onTest: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var expandedGroup by remember { mutableStateOf(initialGroup) }
+    val palette = LocalHonkPalette.current
+    val groups = snapshot?.groups.orEmpty()
+    val nodesByName = snapshot?.nodes?.associateBy { it.name }.orEmpty()
+    val groupNames = snapshot?.allNames.orEmpty()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("节点与策略组") },
+        text = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (snapshot == null) {
+                    Text(
+                        error?.takeIf { it.isNotBlank() } ?: "Core 未运行或 Clash API 暂不可用",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "点击策略组展开选项；可对节点测速。",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onRefresh, enabled = !busy) { Text("刷新", fontSize = 12.sp) }
+                    }
+                    groups.forEach { group ->
+                        val expanded = expandedGroup == group.name
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            group.name,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            "当前：${group.now.ifBlank { "未知" }}",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    TextButton(onClick = { expandedGroup = if (expanded) null else group.name }) {
+                                        Text(if (expanded) "收起" else "选择", fontSize = 12.sp)
+                                    }
+                                }
+                                if (expanded) {
+                                    SectionDivider()
+                                    Spacer(Modifier.height(4.dp))
+                                    group.all.forEach { option ->
+                                        val isGroup = groupNames[option]?.let { it.equals("Selector", true) || it.equals("URLTest", true) || it.equals("Fallback", true) || it.equals("LoadBalance", true) } == true
+                                        val node = nodesByName[option]
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val selected = group.now == option
+                                            Icon(
+                                                if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.PowerSettingsNew,
+                                                contentDescription = null,
+                                                tint = if (selected) palette.success else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    option,
+                                                    fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                val meta = buildString {
+                                                    if (isGroup) append("策略组") else node?.let { n ->
+                                                        append(n.type)
+                                                        n.delay?.let { append(" · $it ms") }
+                                                    }
+                                                }
+                                                if (meta.isNotBlank()) {
+                                                    Text(
+                                                        meta,
+                                                        fontSize = 10.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            if (!isGroup && node != null) {
+                                                TextButton(
+                                                    onClick = { onTest(option) },
+                                                    enabled = testingNode == null,
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                                ) {
+                                                    if (testingNode == option) {
+                                                        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
+                                                    } else {
+                                                        Text("测速", fontSize = 11.sp)
+                                                    }
+                                                }
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    onSelect(group.name, option)
+                                                    expandedGroup = null
+                                                },
+                                                enabled = !busy,
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                            ) {
+                                                Text(if (selected) "当前" else "切换", fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } }
+    )
 }
 
 @Composable

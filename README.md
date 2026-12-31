@@ -39,3 +39,13 @@ IPv6-only 或 Android 多网络设备若无法由 IPv4 默认路由探测出 WAN
 ## 构建
 
 GitHub Actions → **Build Honk Color APK**。Android 17 分支使用 API 37 构建，并只上传审阅用 artifact；不会获取签名密钥或创建正式 Release。正式签名 APK 仍只由 `apk-release-pipeline` 分支构建和发布。构建工具版本、本地构建方式及真机验收边界见 [构建说明](docs/BUILD.md) 和 [验收清单](docs/TEST-MATRIX.md)。CI 构建成功不代表 Android 17 真机验证已经完成。
+
+
+## 界面与功能
+
+- 首页：Core 状态与启停、IPv6 WebRTC 防护（ULA + NAT66）状态与开关、节点/策略组快捷切换与测速、实时流量与连接数、可选常驻状态通知。
+- 服务：Wi-Fi 自动控制、当前 Wi-Fi 匹配预览、最近服务记录。
+- 配置：代码编辑器（行号、语法高亮、搜索、敏感信息打码、保存差异确认）、历史版本、运行环境/更新检查、备份恢复。
+- 日志：级别筛选、搜索、暂停刷新、自动滚动、分享与导出。
+- 检测：Root、运行文件、Core、eBPF、Native API、配置校检、IPv6 防护/NAT66、节点的环境诊断。
+- 系统集成：快捷设置磁贴、长按图标快捷方式。

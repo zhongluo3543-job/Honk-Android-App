@@ -767,7 +767,9 @@ object RootRuntime {
             for f in $paths; do
               [ -f "${'$'}f" ] || continue
               found=1
-              echo "===== ${'$'}f ====="
+              size=${'$'}(wc -c < "${'$'}f" 2>/dev/null || echo 0)
+              mtime=${'$'}(stat -c %Y "${'$'}f" 2>/dev/null || echo 0)
+              echo "===== ${'$'}f · ${'$'}size bytes · mtime=${'$'}mtime ====="
               tail -n 300 "${'$'}f"
             done
             if [ "${'$'}found" -eq 0 ]; then echo '所选日志暂不可用'; fi
@@ -787,8 +789,11 @@ object RootRuntime {
 
     private fun q(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
+    private fun root(command: String): RootResult = runRoot(command)
+
+    /** Shared entry point for small root queries owned by diagnostics/guard modules. */
     @Synchronized
-    private fun root(command: String): RootResult {
+    fun runRoot(command: String): RootResult {
         return try {
             val process = ProcessBuilder("su", "-c", command)
                 .redirectErrorStream(true)
