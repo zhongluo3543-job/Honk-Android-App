@@ -11,7 +11,7 @@
 - Core 工作目录固定为 `/data/adb/honk-only`。Doona 通过 `http://127.0.0.1:9527/ui/` 访问。
 - 首次部署仅在目标配置不存在时写入示例配置；不覆盖现有用户配置和数据库。
 - 配置页支持 DAE 文件导入/导出、文本编辑、调用已导入的 Honk Core 校检；校检失败不覆盖当前配置。
-- App 提供服务页、手动启停、两组配对 Wi-Fi 触发规则和日志页。boxctl 是 Core 生命周期、网络监听和路由规则的唯一管理者。
+- App 提供首页（Core 状态、流量与手动启停）、服务页（Wi-Fi 自动控制与两组配对触发规则）、配置页和日志页。boxctl 是 Core 生命周期、网络监听和路由规则的唯一管理者。
 - 不修改 Android Private DNS。
 
 ## 双仓库职责
@@ -32,14 +32,14 @@
 
 ## App 运行行为
 
-- `MainActivity.kt`：应用状态与事件编排，负责各页面、配置/日志、在线/本地运行时导入、Doona WebView；服务页内置 Wi-Fi 服务控制设置。
+- `MainActivity.kt`：应用状态与事件编排，负责各页面、配置/日志、在线/本地运行时导入、Doona WebView；服务页仅管理 Wi-Fi 自动控制设置，不再重复展示 Core 运行状态。
 - `StatusParser.kt`：把 boxctl 状态、Native API 健康信息和紧凑 Wi-Fi 摘要解析为结构化 `CoreStatus`，供界面按状态渲染按钮与详情。
 - `ui/`：Compose 界面层（`HonkTheme` 配色与卡片组件、`Components` 通用组件、`HomeScreen`、`ServiceScreen`、`ConfigScreen`、`LogsScreen`）。
 - `RuntimeImportManager.kt`：Core Release 获取、本地 ZIP 解包、SHA-256 与 ELF 架构校验。
 - `RootRuntime.kt`：Root 运行文件部署、开机入口、配置备份、候选配置校检、状态/启停/日志；`bin/honk` 指向 `bin/honk-core`。保存后强制 `native_api.config_write=false` 保持文件模式，运行中重启 Core 并核验 `honk`/`honk-core` 新 PID、`store.kind=file`、`generation_id` 与活动源中的 data_dir；原生 API 不可用时不伪报配置已应用。
 - `ConfigText.kt`：配置文本比较（过滤 secret 行，并忽略 boxctl 为 IPv6 自动扩展的 `wan_interface: auto, ...` 列表），并清理旧版本自动注入的 `HONK_COLOR_WEBRTC_GUARD` 路由块与默认 `WebRTC` 策略组。仅匹配旧版精确内容，不修改用户自定义规则，也不再添加或锁定任何 WebRTC 规则。
 - `DatabaseBootstrap.kt`：初始化 boxctl profile、修复兼容字段、管理两组配对 Wi-Fi 规则（SSID/BSSID 支持多值匹配）。Wi-Fi 规则保存改由 RootRuntime 先停止 monitor/Core，再原子替换 `box.db`，避免 WAL 并发丢失。
-- `HonkServiceController.kt`：Mutex 串行化 Root 操作；服务页支持全局自动控制开关、手动启动/停止，以及 Wi-Fi 断开/连接时的两组配对动作规则。
+- `HonkServiceController.kt`：Mutex 串行化 Root 操作；首页支持手动启动/停止；服务页支持全局自动控制开关，以及 Wi-Fi 断开/连接时的两组配对动作规则。
 - `TrafficMonitor.kt`：读取本机 Clash API 流量数据；控制连接固定 `Proxy.NO_PROXY`，不随系统代理/VPN 误走而误报断联。
 - `network_security_config.xml`：默认禁止明文，仅允许 `localhost`/`127.0.0.1` 的本机 API。
 

@@ -447,7 +447,7 @@ private fun HonkApp() {
     }
 
     LaunchedEffect(tab, runtimeReady) {
-        if (runtimeReady && (tab == 0 || tab == 1)) {
+        if (runtimeReady && tab == 0) {
             while (true) {
                 try {
                     refreshStatus()
@@ -543,19 +543,12 @@ private fun HonkApp() {
                 )
                 1 -> ServiceScreen(
                     modifier = Modifier.padding(padding),
-                    status = status,
-                    serviceBusy = coreBusy,
-                    refreshing = refreshing,
                     settings = wifiSettings,
                     savedSettings = savedWifiSettings,
                     saving = wifiSaving,
-                    onRefresh = { refreshStatusManually() },
                     onChange = { wifiSettings = it },
                     onDiscard = { wifiSettings = savedWifiSettings },
-                    onSave = { saveWifiSettings() },
-                    onStart = { startCore() },
-                    onStop = { showStopConfirmation = true },
-                    onRestart = { showRestartConfirmation = true }
+                    onSave = { saveWifiSettings() }
                 )
                 2 -> ConfigScreen(
                     modifier = Modifier.padding(padding),

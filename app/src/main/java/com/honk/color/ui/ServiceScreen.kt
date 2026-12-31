@@ -17,22 +17,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -41,47 +34,29 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.honk.color.CoreState
-import com.honk.color.CoreStatus
 import com.honk.color.WifiServiceSettings
 import com.honk.color.WifiTriggerRuleSettings
 
 @Composable
 fun ServiceScreen(
     modifier: Modifier = Modifier,
-    status: CoreStatus,
-    serviceBusy: Boolean,
-    refreshing: Boolean,
     settings: WifiServiceSettings,
     savedSettings: WifiServiceSettings,
     saving: Boolean,
-    onRefresh: () -> Unit,
     onChange: (WifiServiceSettings) -> Unit,
     onDiscard: () -> Unit,
-    onSave: () -> Unit,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-    onRestart: () -> Unit
+    onSave: () -> Unit
 ) {
     val palette = LocalHonkPalette.current
-    val running = status.isRunning
     val dirty = settings != savedSettings
-    val accent = when {
-        running -> palette.success
-        status.state == CoreState.STOPPED -> MaterialTheme.colorScheme.onSurfaceVariant
-        status.state == CoreState.FAILED -> palette.danger
-        else -> palette.warning
-    }
-    val accentContainer = when {
-        running -> palette.successContainer
-        status.state == CoreState.STOPPED -> MaterialTheme.colorScheme.surfaceVariant
-        status.state == CoreState.FAILED -> palette.dangerContainer
-        else -> palette.warningContainer
-    }
+    val enabledRuleCount = listOf(
+        settings.disconnectStartConnectStop,
+        settings.disconnectStopConnectStart
+    ).count { it.enabled }
 
     Box(modifier.fillMaxSize().imePadding()) {
         Column(
@@ -94,156 +69,64 @@ fun ServiceScreen(
         ) {
             Spacer(Modifier.height(6.dp))
             ScreenHeader(
-                title = "服务控制",
-                subtitle = "核心启停与 Wi-Fi 自动控制"
-            ) {
-                if (refreshing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                } else {
-                    IconButton(onClick = onRefresh, enabled = !serviceBusy) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新核心状态")
-                    }
-                }
-            }
+                title = "自动控制",
+                subtitle = "按 Wi-Fi 连接状态自动启停 Honk Core"
+            )
 
             HonkCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconBadge(
-                        icon = when {
-                            running -> Icons.Rounded.CheckCircle
-                            status.state == CoreState.FAILED -> Icons.Rounded.ErrorOutline
-                            else -> Icons.Rounded.PowerSettingsNew
-                        },
-                        tint = accent,
-                        background = accentContainer,
-                        size = 48.dp,
-                        iconSize = 24.dp
+                        icon = Icons.Rounded.WifiTethering,
+                        tint = if (settings.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        background = if (settings.enabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        size = 46.dp,
+                        iconSize = 23.dp
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Wi-Fi 自动控制",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            StatusBadge(
+                                text = if (settings.enabled) "已启用" else "已关闭",
+                                contentColor = if (settings.enabled) palette.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                containerColor = if (settings.enabled) palette.successContainer else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.height(3.dp))
                         Text(
-                            when {
-                                serviceBusy -> "正在执行操作…"
-                                running -> "Honk Core 运行中"
-                                status.state == CoreState.STOPPED -> "Honk Core 已停止"
-                                status.state == CoreState.FAILED -> "状态读取失败"
-                                else -> "状态未知"
-                            },
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            when {
-                                running && status.pid != null -> "PID ${status.pid}" + (status.storeKind?.let { " · 配置存储 $it" } ?: "")
-                                running -> "透明代理已接管"
-                                else -> "停止后设备流量恢复直连"
+                            if (settings.enabled) {
+                                "已启用 $enabledRuleCount / 2 条触发规则；手动启停不受影响"
+                            } else {
+                                "当前仅手动控制，不响应 Wi-Fi 状态变化"
                             },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
                         )
                     }
-                    StatusBadge(
-                        text = when {
-                            running -> "运行中"
-                            status.state == CoreState.STOPPED -> "已停止"
-                            status.state == CoreState.FAILED -> "读取失败"
-                            else -> "未知"
-                        },
-                        contentColor = accent,
-                        containerColor = accentContainer
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.enabled,
+                        onCheckedChange = { onChange(settings.copy(enabled = it)) },
+                        enabled = !saving
                     )
                 }
-
-                SectionDivider()
-                DetailRow("Wi-Fi 监控", when (status.monitorRunning) {
-                    true -> "运行中"
-                    false -> "已停止"
-                    null -> "未知"
-                })
-                status.wifi?.let { wifi ->
-                    DetailRow("当前网络", if (wifi.connected) wifi.ssid else "Wi-Fi 未连接")
-                }
-                status.datapath?.let { DetailRow("数据路径", it) }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (running) {
-                        OutlinedButton(
-                            onClick = onRestart,
-                            enabled = !serviceBusy,
-                            modifier = Modifier.weight(1f).height(46.dp),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("重启")
-                        }
-                        Button(
-                            onClick = onStop,
-                            enabled = !serviceBusy,
-                            modifier = Modifier.weight(1f).height(46.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.danger,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(Icons.Rounded.Stop, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("停止")
-                        }
-                    } else {
-                        Button(
-                            onClick = onStart,
-                            enabled = !serviceBusy,
-                            modifier = Modifier.weight(1f).height(46.dp),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            if (serviceBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else {
-                                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(19.dp))
-                            }
-                            Spacer(Modifier.width(5.dp))
-                            Text(if (serviceBusy) "正在启动…" else "启动")
-                        }
-                    }
-                }
             }
 
-            Text(
-                "Wi-Fi 触发规则",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground
+            SectionTitle(
+                title = "Wi-Fi 触发规则",
+                subtitle = "两条规则独立生效。SSID 与 BSSID 同时填写时必须同时匹配；单项留空表示不限制该项，两项都留空表示匹配任意网络。"
             )
-            Text(
-                "两条配对规则独立生效。SSID 与 BSSID 同时填写时必须同时匹配；单项留空表示不限制该项，两项都留空表示匹配任意网络。",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
-            )
-
-            HonkCard {
-                SwitchRow(
-                    title = "启用 Wi-Fi 自动控制",
-                    description = "关闭后不再根据 Wi-Fi 变化自动启停，手动控制不受影响",
-                    checked = settings.enabled,
-                    enabled = !saving,
-                    onChange = { onChange(settings.copy(enabled = it)) }
-                )
-            }
 
             WifiTriggerRuleEditor(
+                index = 1,
+                icon = Icons.Rounded.WifiOff,
                 title = "断开匹配 Wi-Fi 时启动 · 连接时停止",
                 subtitle = "匹配网络断开时启动 Core，重新连接时停止 Core",
                 rule = settings.disconnectStartConnectStop,
@@ -251,6 +134,8 @@ fun ServiceScreen(
                 onChange = { onChange(settings.copy(disconnectStartConnectStop = it)) }
             )
             WifiTriggerRuleEditor(
+                index = 2,
+                icon = Icons.Rounded.Wifi,
                 title = "断开匹配 Wi-Fi 时停止 · 连接时启动",
                 subtitle = "匹配网络断开时停止 Core，重新连接时启动 Core",
                 rule = settings.disconnectStopConnectStart,
@@ -319,23 +204,34 @@ fun ServiceScreen(
 
 @Composable
 private fun WifiTriggerRuleEditor(
+    index: Int,
+    icon: ImageVector,
     title: String,
     subtitle: String,
     rule: WifiTriggerRuleSettings,
     enabled: Boolean,
     onChange: (WifiTriggerRuleSettings) -> Unit
 ) {
+    val palette = LocalHonkPalette.current
     HonkCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
-                icon = Icons.Rounded.Wifi,
-                tint = MaterialTheme.colorScheme.primary,
-                background = MaterialTheme.colorScheme.primaryContainer,
+                icon = icon,
+                tint = if (rule.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                background = if (rule.enabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                 size = 40.dp,
                 iconSize = 20.dp
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
+                Text(
+                    "规则 $index",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.4.sp
+                )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     title,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -358,6 +254,25 @@ private fun WifiTriggerRuleEditor(
                 enabled = enabled
             )
         }
+
+        if (!rule.enabled) {
+            InfoBanner(
+                text = "规则已关闭，不会参与自动启停",
+                icon = Icons.Rounded.Info,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            )
+        } else if (rule.ssids.isBlank() && rule.bssids.isBlank()) {
+            InfoBanner(
+                text = "未填写 SSID 与 BSSID，将匹配任意 Wi-Fi 网络",
+                icon = Icons.Rounded.Info,
+                contentColor = palette.warning,
+                containerColor = palette.warningContainer,
+                padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+
         OutlinedTextField(
             value = rule.ssids,
             onValueChange = { onChange(rule.copy(ssids = it)) },
@@ -382,12 +297,5 @@ private fun WifiTriggerRuleEditor(
             shape = RoundedCornerShape(14.dp),
             textStyle = MaterialTheme.typography.bodySmall
         )
-        if (rule.ssids.isBlank() && rule.bssids.isBlank()) {
-            Text(
-                if (rule.enabled) "当前规则匹配任意 Wi-Fi 网络" else "规则已关闭",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp
-            )
-        }
     }
 }
