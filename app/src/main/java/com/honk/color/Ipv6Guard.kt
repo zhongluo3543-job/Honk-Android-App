@@ -103,18 +103,22 @@ object Ipv6Guard {
             val name = parts[1]
             val ifindex = parts[2].toIntOrNull() ?: continue
             val addresses = parts.drop(4)
-                val proxyNdp = addresses.any { it == "proxy=1" }
+            val proxyNdp = addresses.any { it == "proxy=1" }
             val ula = globalByIf[name]?.firstOrNull { isUla(it) }
             val hasPublic = globalByIf[name]?.any { !isUla(it) } ?: false
-            interfaces.add(
-                GuardedInterface(
-                    name = name,
-                    ifindex = ifindex,
-                    ula = ula,
-                    hasPublicIpv6 = hasPublic,
-                    proxyNdp = proxyNdp
+            // Stale state entries for inactive interfaces have neither our ULA
+            // nor a public address; hide them until they actually apply again.
+            if (ula != null || hasPublic) {
+                interfaces.add(
+                    GuardedInterface(
+                        name = name,
+                        ifindex = ifindex,
+                        ula = ula,
+                        hasPublicIpv6 = hasPublic,
+                        proxyNdp = proxyNdp
+                    )
                 )
-            )
+            }
         }
         return Ipv6GuardStatus(
             markerEnabled = marker,
