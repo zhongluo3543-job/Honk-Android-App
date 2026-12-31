@@ -4,7 +4,7 @@
 
 在仓库 Actions 中选择 **Build Honk Color APK**，点击 **Run workflow**；推送到 `agora/android17-ui-icon` 也会自动构建审阅包。
 
-- 使用 Java 17、Gradle 9.3.1、Android Gradle Plugin 9.1.1 与 Android SDK API 37；构建与发布 job 均运行在 GitHub 托管 `ubuntu-latest` runner。
+- 使用 Java 17、Gradle 9.3.1、Android Gradle Plugin 9.1.1 与 Android SDK API 37；构建与发布 job 均运行在 GitHub 托管 `ubuntu-latest` runner，不再依赖 self-hosted runner。
 - 功能分支仅构建 Debug APK 并上传审阅用 Actions Artifact，不获取签名密钥、不推送到发布分支、不创建 Release。
 - 正式发布仍只由 `apk-release-pipeline` 分支触发：构建 Release variant、固定签名验证、上传 Artifact 并创建 APK GitHub Release。
 - 两种构建都会执行项目检查和单元测试，验证包名、zipalign、APK 签名及 APK 中不存在 Core 二进制。
@@ -46,4 +46,4 @@ Wcoom Core Release 必须包含 `honk-android-arm64`、`config.example.dae`、`S
 bash scripts/build-local.sh
 ```
 
-本地 APK 构建默认使用 Debug variant；CI 发布构建使用 GitHub Secrets 中的固定 keystore。密钥不得提交到 Git。
+本地 APK 构建默认使用 Debug variant；CI 发布构建使用 GitHub Secrets 中的固定 keystore。密钥不得提交到 Git。发布前由 CI 执行项目检查、单元测试、APK 签名与对齐校验。
